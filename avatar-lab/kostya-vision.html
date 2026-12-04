@@ -940,7 +940,7 @@ document.body.classList.add('vision-lab');
 rtStart.textContent='▶ Start conversation';rtEnd.textContent='■ End session';
 rtLog.setAttribute('aria-live','polite');
 const visionBlock=document.createElement('section');visionBlock.id='visionControls';
-visionBlock.innerHTML='<h3>Camera & gestures</h3><label><input id="visionConsent" type="checkbox"> <span>Share my live camera with Kostya during this session (video is processed by Qwen). Only turn this on if everyone visible agrees.</span></label><p class="muted" style="display:block!important">Camera is off by default. Webilang does not record video or save this session to Student Memory. The provider may process and retain data under its own terms. Turn the camera off at any time.</p><video id="visionPreview" autoplay muted playsinline hidden></video><div id="visionStatus" role="status">Camera off</div><div id="visionGesture" role="status">Try an open palm, thumbs up, thumbs down, or a V sign.</div><div id="visionHead" role="status" style="font-size:13px;color:#496152;margin:9px 0">Head movement detector · camera off</div><div id="visionHeadTest" style="font-size:13px;margin:6px 0;color:#496152">Head tracking: off</div><label style="display:block!important;font-size:13px">Head gesture sensitivity <select id="visionHeadSensitivity" style="padding:6px"><option value="normal">Normal</option><option value="high" selected>High</option><option value="low">Low</option></select></label><div class="actions"><button type="button" id="visionOn">Start with camera</button><button type="button" class="secondary" id="visionOff" disabled>Turn camera off</button><button type="button" id="visionAsk" disabled>Ask Kostya what he sees</button></div><p class="muted" style="display:block!important">Click Start with camera, approve camera and microphone access, then say hello. Hold your hand clearly inside the preview for 2–3 seconds, wait for the detected gesture, and ask Kostya by voice or using the button. Starting without camera is voice-only.</p><div style="border-top:1px solid #d5e0d5;padding-top:12px;margin-top:12px"><strong>Silent yes/no practice</strong><p class="muted" style="display:block!important">Choose a lesson situation. Kostya asks one question; answer with a deliberate nod or head shake. No emotion or comprehension scores.</p><select id="visionPracticeContext" aria-label="Practice situation"><option value="ready">Starting a lesson — readiness</option><option value="explain">Checking understanding — offer another example</option><option value="opinion">Discussion — agreement or disagreement</option></select><button type="button" id="visionPractice" style="margin-top:8px" disabled>Practise yes / no</button><div id="visionPracticeStatus" role="status" style="font-size:13px;margin-top:6px;color:#496152">Start a camera session first.</div></div>';
+visionBlock.innerHTML='<h3>Camera & gestures</h3><label><input id="visionConsent" type="checkbox"> <span>Share my live camera with Kostya during this session (video is processed by Qwen). Only turn this on if everyone visible agrees.</span></label><p class="muted" style="display:block!important">Camera is off by default. Webilang does not record video or save this session to Student Memory. The provider may process and retain data under its own terms. Turn the camera off at any time.</p><video id="visionPreview" autoplay muted playsinline hidden></video><div id="visionStatus" role="status">Camera off</div><div id="visionGesture" role="status">Try an open palm, thumbs up, thumbs down, or a V sign.</div><div id="visionHead" role="status" style="font-size:13px;color:#496152;margin:9px 0">Head movement detector · camera off</div><div id="visionHeadTest" style="font-size:13px;margin:6px 0;color:#496152">Head tracking: off</div><div id="visionHeadInput" style="font-size:12px;color:#496152;margin:6px 0">Camera input: off</div><label style="display:block!important;font-size:13px">Recognition mode <select id="visionMode" style="padding:6px"><option value="head" selected>Head movements (nod / shake)</option><option value="hand">Hand gestures</option></select></label><label style="display:block!important;font-size:13px">Head gesture sensitivity <select id="visionHeadSensitivity" style="padding:6px"><option value="normal">Normal</option><option value="high" selected>High</option><option value="low">Low</option></select></label><div class="actions"><button type="button" id="visionOn">Start with camera</button><button type="button" class="secondary" id="visionOff" disabled>Turn camera off</button><button type="button" id="visionAsk" disabled>Ask Kostya what he sees</button></div><p class="muted" style="display:block!important">Click Start with camera, approve camera and microphone access, then say hello. Hold your hand clearly inside the preview for 2–3 seconds, wait for the detected gesture, and ask Kostya by voice or using the button. Starting without camera is voice-only.</p><div style="border-top:1px solid #d5e0d5;padding-top:12px;margin-top:12px"><strong>Silent yes/no practice</strong><p class="muted" style="display:block!important">Choose a lesson situation. Kostya asks one question; answer with a deliberate nod or head shake. No emotion or comprehension scores.</p><select id="visionPracticeContext" aria-label="Practice situation"><option value="ready">Starting a lesson — readiness</option><option value="explain">Checking understanding — offer another example</option><option value="opinion">Discussion — agreement or disagreement</option></select><button type="button" id="visionPractice" style="margin-top:8px" disabled>Practise yes / no</button><div id="visionPracticeStatus" role="status" style="font-size:13px;margin-top:6px;color:#496152">Start a camera session first.</div></div>';
 document.getElementById('realtimeCard').prepend(visionBlock);
 const preview=document.getElementById('visionPreview'),visionStatus=document.getElementById('visionStatus'),visionGesture=document.getElementById('visionGesture');
 let visionCameraTrack=null,visionSender=null,visionLowStream=null,visionPump=0,visionTimer=0,visionRecognitionTimer=0,visionRecognizer=null,visionEpoch=0,visionSending=false,visionLatest='',visionCandidate='',visionStreak=0,visionLastSeen=0,visionLastReported='',visionStatsTimer=0;
@@ -954,7 +954,8 @@ function visionReport(label,force=false){
  }catch(e){console.debug('Gesture context could not be sent',e);}
 }
 let visionFace=null,visionHeadTimer=0,visionHeadLabel='',visionHeadAt=0,visionHeadSamples=[],visionPracticeStage='',visionPracticeAt=0,visionPracticeTimer=0,visionPracticePending='',visionPracticeResponseId='',visionLastHeadFrame=0;
-const headTest=document.getElementById('visionHeadTest');
+const headTest=document.getElementById('visionHeadTest'),headInput=document.getElementById('visionHeadInput'),visionMode=document.getElementById('visionMode');
+let visionHeadLoading=false,visionHandLoading=false,visionHeadFrameCount=0;
 const visionHeadStatus=document.getElementById('visionHead'),visionPracticeStatus=document.getElementById('visionPracticeStatus');
 function visionCurrentLabel(){
  if(!visionCameraTrack)return '';
@@ -984,7 +985,7 @@ function visionPose(result){
  if(!l||l.length<455)return null;
  const n=l[1],left=l[234],right=l[454],top=l[10],bottom=l[152],e1=l[33],e2=l[263];
  const width=Math.hypot(right.x-left.x,right.y-left.y),height=Math.hypot(bottom.x-top.x,bottom.y-top.y);
- if(width<.05||height<.06)return null;
+ if(!Number.isFinite(width)||!Number.isFinite(height)||width<.005||height<.005)return null;
  const eyeMid={x:(e1.x+e2.x)/2,y:(e1.y+e2.y)/2};
  // Nose displacement relative to face and eye centres is invariant to translation.
  const horizontal=(n.x-(left.x+right.x)/2)/width;
@@ -998,6 +999,8 @@ function visionPose(result){
  return {geom,matrix};
 }
 async function visionLoadHead(epoch){
+ if(visionHeadLoading||visionFace||!visionCameraTrack)return;
+ visionHeadLoading=true;
  visionHeadStatus.textContent='Loading head movement detector…';headTest.textContent='Loading the local face model…';
  try{
   let api;
@@ -1005,31 +1008,48 @@ async function visionLoadHead(epoch){
   catch(_){api=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');}
   const {FilesetResolver,FaceLandmarker}=api;
   const files=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-  const detector=await FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'},runningMode:'VIDEO',numFaces:1,minFaceDetectionConfidence:.45,minFacePresenceConfidence:.45,minTrackingConfidence:.45,outputFacialTransformationMatrixes:true,outputFaceBlendshapes:false});
+  // Explicit CPU delegate and independent image frames avoid relying on video
+  // timestamps or the previous frame's tracking state.
+  const detector=await FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',delegate:'CPU'},runningMode:'IMAGE',numFaces:1,minFaceDetectionConfidence:.3,minFacePresenceConfidence:.3,minTrackingConfidence:.3,outputFacialTransformationMatrixes:true,outputFaceBlendshapes:false});
   if(epoch!==visionEpoch||!visionCameraTrack){detector.close();return;}
-  visionFace=detector;visionHeadStatus.textContent='Head detector ready · face the camera.';
-  let lastFrame=-1,previous=null,geomSamples=[],matrixSamples=[],lastUI=0;
+  visionFace=detector;visionHeadStatus.textContent='Head detector loaded · checking actual camera images';
+  const frame=document.createElement('canvas'),ctx=frame.getContext('2d',{alpha:false});
+  if(!ctx)throw Error('Could not create camera analysis canvas');
+  let lastFrame=-1,previous=null,geomSamples=[],matrixSamples=[],lastUI=0,misses=0;
   visionHeadTimer=setInterval(()=>{
-   if(preview.readyState<2||!visionFace||preview.currentTime===lastFrame)return;lastFrame=preview.currentTime;
+   if(visionMode.value!=='head'||!visionFace||!visionCameraTrack)return;
+   if(preview.readyState<2||!preview.videoWidth||!preview.videoHeight){headInput.textContent='Camera stream has no readable frame yet';return;}
+   if(preview.currentTime===lastFrame)return;lastFrame=preview.currentTime;
    try{
-    const result=visionFace.detectForVideo(preview,performance.now()),now=performance.now();
+    const w=preview.videoWidth,h=preview.videoHeight,scale=Math.min(1,640/Math.max(w,h));
+    const cw=Math.round(w*scale),ch=Math.round(h*scale);
+    if(frame.width!==cw||frame.height!==ch){frame.width=cw;frame.height=ch;}
+    ctx.drawImage(preview,0,0,cw,ch);
+    visionHeadFrameCount++;
+    const result=visionFace.detect(frame),now=performance.now();
+    const count=result.faceLandmarks?.[0]?.length||0;
     const pose=visionPose(result);
-    if(!pose){geomSamples=[];matrixSamples=[];previous=null;visionHeadSamples=[];visionHeadLabel='';visionHeadAt=0;headTest.textContent='Face not in view · centre your face';visionReport(visionCurrentLabel());return;}
-    if(previous&&now-previous>750){geomSamples=[];matrixSamples=[];}previous=now;
-    visionLastHeadFrame=Date.now();
-    // Two independent short windows, reset at the beginning of each question.
-    if(!visionHeadSamples.length){geomSamples=[];matrixSamples=[];}
-    visionHeadSamples.push({t:now});visionHeadSamples=visionHeadSamples.filter(x=>now-x.t<=3000);
-    geomSamples.push({t:now,...pose.geom});geomSamples=geomSamples.filter(x=>now-x.t<=3000);
-    if(pose.matrix)matrixSamples.push({t:now,...pose.matrix});matrixSamples=matrixSamples.filter(x=>now-x.t<=3000);
-    const sens=document.getElementById('visionHeadSensitivity').value;
-    const g=visionHeadMotion(geomSamples,sens),m=visionHeadMotion(matrixSamples,sens);
-    const label=g&&m&&g!==m?'':m||g;
     if(now-lastUI>400){
-      const range=(arr,k)=>arr.length?Math.max(...arr.map(x=>x[k]))-Math.min(...arr.map(x=>x[k])):0;
-      headTest.textContent='Face tracked · '+geomSamples.length+' samples · vertical '+Math.round(Math.max(range(geomSamples,'pitch'),range(matrixSamples,'pitch')))+'° · horizontal '+Math.round(Math.max(range(geomSamples,'yaw'),range(matrixSamples,'yaw')))+'° (approx.)';
+      const pixel=ctx.getImageData(Math.floor(cw/4),Math.floor(ch/4),Math.max(1,Math.floor(cw/2)),Math.max(1,Math.floor(ch/2))).data;
+      let min=255,max=0;for(let i=0;i<pixel.length;i+=64){const v=(pixel[i]+pixel[i+1]+pixel[i+2])/3;min=Math.min(min,v);max=Math.max(max,v);}
+      headInput.textContent='Camera input: '+w+' × '+h+' · '+visionHeadFrameCount+' frames analysed · '+count+' landmarks'+(max-min<8?' · very low image contrast':'');
       lastUI=now;
     }
+    if(!pose){
+      misses++;if(misses>=3){geomSamples=[];matrixSamples=[];previous=null;visionHeadSamples=[];visionHeadLabel='';visionHeadAt=0;headTest.textContent=count?'Face landmarks found, but pose is not usable':'No face landmarks · look straight at the camera in good light';visionHeadStatus.textContent='Waiting for face tracking';visionReport(visionCurrentLabel());visionControlState();}return;
+    }
+    misses=0;
+    if(previous&&now-previous>1200){geomSamples=[];matrixSamples=[];}previous=now;
+    visionLastHeadFrame=Date.now();
+    if(!visionHeadSamples.length){geomSamples=[];matrixSamples=[];}
+    visionHeadSamples.push({t:now});visionHeadSamples=visionHeadSamples.filter(x=>now-x.t<=3500);
+    geomSamples.push({t:now,...pose.geom});geomSamples=geomSamples.filter(x=>now-x.t<=3500);
+    if(pose.matrix)matrixSamples.push({t:now,...pose.matrix});matrixSamples=matrixSamples.filter(x=>now-x.t<=3500);
+    const sens=document.getElementById('visionHeadSensitivity').value;
+    const g=visionHeadMotion(geomSamples,sens),m=visionHeadMotion(matrixSamples,sens);
+    const label=m||g;
+    const range=(arr,k)=>arr.length?Math.max(...arr.map(x=>x[k]))-Math.min(...arr.map(x=>x[k])):0;
+    headTest.textContent='Face tracked · '+geomSamples.length+' samples · vertical '+Math.round(Math.max(range(geomSamples,'pitch'),range(matrixSamples,'pitch')))+'° · horizontal '+Math.round(Math.max(range(geomSamples,'yaw'),range(matrixSamples,'yaw')))+'° (approx.)';
     if(Date.now()-visionHeadAt>=4500){if(visionHeadLabel){visionHeadLabel='';visionReport(visionCurrentLabel());}visionHeadStatus.textContent='Head detector ready · nod or shake your head';}
     if(label&&Date.now()-visionHeadAt>1400){
       visionHeadSamples=[];geomSamples=[];matrixSamples=[];visionHeadLabel=label;visionHeadAt=Date.now();
@@ -1037,10 +1057,12 @@ async function visionLoadHead(epoch){
       visionPracticeReact(label);
     }
     if(visionPracticePending&&visionPracticeStage==='awaiting'&&!active&&Date.now()-visionPracticeAt>=350)visionPracticeReact(visionPracticePending);
+    visionControlState();
    }catch(e){headTest.textContent='Head tracking error: '+String(e?.message||e).slice(0,140);console.debug('Head motion detector',e);}
-  },125);
+  },180);
   visionControlState();
  }catch(e){if(epoch===visionEpoch){visionHeadStatus.textContent='Head detector unavailable';headTest.textContent='Model load error: '+String(e?.message||e).slice(0,160);}}
+ finally{if(epoch===visionEpoch)visionHeadLoading=false;}
 }
 function visionPracticeReset(message){
  clearTimeout(visionPracticeTimer);visionPracticeStage='';visionPracticeAt=0;visionPracticePending='';visionPracticeResponseId='';
@@ -1058,7 +1080,7 @@ function visionPracticeReact(label){
  visionPracticeTimer=setTimeout(()=>visionPracticeReset('Practice round ended. Try another.'),20000);
 }
 document.getElementById('visionPractice').onclick=()=>{
- if(!visionFace||!visionCameraTrack||!wlQwenReady||active||visionPracticeStage||rtcChannel?.readyState!=='open')return;
+ if(!visionFace||!visionCameraTrack||visionMode.value!=='head'||Date.now()-visionLastHeadFrame>2000||!wlQwenReady||active||visionPracticeStage||rtcChannel?.readyState!=='open')return;
  const contexts={ready:'Are you ready to start the lesson?',explain:'Would you like another example of the present perfect?',opinion:'Do you agree that money alone cannot make us happy?'};
  const question=contexts[document.getElementById('visionPracticeContext').value];
  visionPracticeStage='asking';visionPracticeResponseId='';visionPracticePending='';visionPracticeStatus.textContent='Listen to Kostya, then answer silently with a nod or shake.';visionControlState();
@@ -1078,7 +1100,7 @@ async function visionCheckOutbound(epoch){
 function visionControlState(){
  document.getElementById('visionOff').disabled=!visionCameraTrack;
  document.getElementById('visionAsk').disabled=!visionCameraTrack||!wlQwenReady;
- document.getElementById('visionPractice').disabled=!visionCameraTrack||!visionFace||!wlQwenReady||!!visionPracticeStage;
+ document.getElementById('visionPractice').disabled=!visionCameraTrack||visionMode.value!=='head'||!visionFace||Date.now()-visionLastHeadFrame>2000||!wlQwenReady||!!visionPracticeStage;
  const on=document.getElementById('visionOn');on.disabled=!!visionCameraTrack||(rtcBusy&&!wlQwenReady);on.textContent=wlQwenReady?'Restart with camera':'Start with camera';
 }
 function visionPrepareCamera(stream){
@@ -1087,9 +1109,11 @@ function visionPrepareCamera(stream){
  preview.srcObject=new MediaStream([visionCameraTrack]);preview.hidden=false;preview.play().catch(()=>{});
  visionStatus.textContent='Camera preview · connecting to Kostya';
  visionCameraTrack.addEventListener('ended',()=>{if(epoch===visionEpoch)visionStopCamera()},{once:true});
- void visionLoadRecognizer(epoch);void visionLoadHead(epoch);
+ visionHeadFrameCount=0;visionLastHeadFrame=0;
+ if(visionMode.value==='head'){visionGesture.textContent='Hand recognition paused in head mode.';void visionLoadHead(epoch);}else{void visionLoadRecognizer(epoch);}
 }
 async function visionLoadRecognizer(epoch){
+ if(visionHandLoading||visionRecognizer||!visionCameraTrack)return;visionHandLoading=true;
  try{
    visionGesture.textContent='Loading local hand-gesture recognition…';
    const {FilesetResolver,GestureRecognizer}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
@@ -1100,7 +1124,7 @@ async function visionLoadRecognizer(epoch){
    const labels={Open_Palm:'Open palm — five fingers extended',Thumb_Up:'Thumbs up — thumb extended upward',Thumb_Down:'Thumbs down — thumb extended downward',Victory:'Victory sign — two fingers extended (index and middle)',Pointing_Up:'Pointing up — index finger extended',Closed_Fist:'Closed fist'};
    let lastFrame=-1;
    visionRecognitionTimer=setInterval(()=>{
-     if(preview.readyState<2||!visionRecognizer)return;
+     if(visionMode.value!=='hand'||preview.readyState<2||!visionRecognizer)return;
      try{
        if(preview.currentTime===lastFrame)return;lastFrame=preview.currentTime;
        const result=visionRecognizer.recognizeForVideo(preview,performance.now());
@@ -1112,6 +1136,7 @@ async function visionLoadRecognizer(epoch){
      }catch(err){console.debug('Local gesture recognition',err);}
    },200);
  }catch(e){if(epoch===visionEpoch)visionGesture.textContent='Local gesture detector unavailable. Live visual conversation can still be tested.';}
+ finally{if(epoch===visionEpoch)visionHandLoading=false;}
 }
 function visionScheduleVideo(){
  if(!visionCameraTrack||!visionSender||visionSending)return;
@@ -1137,7 +1162,7 @@ function visionScheduleVideo(){
  },1500);
 }
 function visionStopCamera(){
- ++visionEpoch;clearInterval(visionHeadTimer);if(visionFace){visionFace.close();visionFace=null;}visionHeadSamples=[];visionHeadLabel='';visionHeadAt=0;visionHeadStatus.textContent='Head movement detector · camera off';headTest.textContent='Head tracking: off';visionPracticeReset('Start a camera session first.');clearTimeout(visionTimer);clearInterval(visionRecognitionTimer);clearInterval(visionStatsTimer);cancelAnimationFrame(visionPump);
+ ++visionEpoch;visionHeadLoading=false;visionHandLoading=false;visionHeadFrameCount=0;visionLastHeadFrame=0;headInput.textContent='Camera input: off';clearInterval(visionHeadTimer);if(visionFace){visionFace.close();visionFace=null;}visionHeadSamples=[];visionHeadLabel='';visionHeadAt=0;visionHeadStatus.textContent='Head movement detector · camera off';headTest.textContent='Head tracking: off';visionPracticeReset('Start a camera session first.');clearTimeout(visionTimer);clearInterval(visionRecognitionTimer);clearInterval(visionStatsTimer);cancelAnimationFrame(visionPump);
  if(visionSender){visionSender.replaceTrack(null).catch(()=>{});visionSender=null;}
  if(visionLowStream){visionLowStream.getTracks().forEach(t=>t.stop());visionLowStream=null;}
  if(visionCameraTrack){visionCameraTrack.stop();visionCameraTrack=null;}
@@ -1161,6 +1186,13 @@ document.getElementById('visionAsk').onclick=()=>{
  const hint=label?' Local detector tentative signal: '+label+'.':' No reliable current local gesture label.';
  rtcChannel.send(JSON.stringify({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:'Please describe my current deliberate gesture or visible movement briefly. If unclear, say so.'+hint}]}}));
  rtcChannel.send(JSON.stringify({type:'response.create',response:{instructions:'Answer the latest visual question only. Describe observable movement, not an emotion or mental state. Use current video if available; acknowledge uncertainty.'}}));
+};
+visionMode.onchange=()=>{
+ if(!visionCameraTrack)return;
+ visionPracticeReset('Choose head recognition mode for silent yes/no practice.');
+ if(visionMode.value==='head'){visionLatest='';visionLastSeen=0;visionGesture.textContent='Hand recognition paused in head mode.';void visionLoadHead(visionEpoch);}
+ else{visionHeadSamples=[];visionHeadLabel='';visionHeadAt=0;visionLastHeadFrame=0;visionHeadStatus.textContent='Head recognition paused in hand mode';headTest.textContent='Select head movements to resume';visionGesture.textContent='Show a deliberate hand gesture.';void visionLoadRecognizer(visionEpoch);}
+ visionReport(visionCurrentLabel(),true);visionControlState();
 };
 visionControlState();
 setAvatarCopy();
