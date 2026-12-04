@@ -726,6 +726,7 @@ async function wlMemorySaveConversation(){
 }
 
 function wlQwenHandleEvent(m,channel){
+ if(wlQwenReady&&m.type==='input_audio_buffer.speech_started')visionReport(visionCameraTrack?visionCurrentLabel():'camera_off',true);
  wlMemoryCaptureTurn(m);
  wlGenderForwardTranscript(m);
  if(!qwenMode)return false;
@@ -750,7 +751,7 @@ function wlQwenHandleEvent(m,channel){
         ? kostyaCore+'In the Video Games lesson, speak at CEFR A2 only: common words, simple grammar, short clear sentences. When explaining grammar, vocabulary, or a student answer, give a clear, helpful explanation of no more than 50 English words. Use fewer words when possible. Include one short example if it helps. For a simple factual question, answer in 15 to 30 words. For reading pronunciation checks, stay very brief (5 to 20 words), compare only with the visible text and do not invent errors. For Webilang Code Names (Codenames) and Team Battle, know these rules: two teams, Blue and Red, each with one Spymaster and one Guesser in four-player mode; the Spymaster sees the secret colors, the Guesser does not. The Spymaster gives one spoken or typed word and a number related to the meanings of the words their team should guess; no extra explanations, spelling, letter or position clues. Do not give a word still visible on the board, its grammatical form, or a part of a still-unrevealed compound word: AIR is invalid while AIRPORT is unrevealed, FOOT while FOOTBALL is unrevealed. Once a card is revealed, that word no longer blocks the clue, provided no other visible word does. Avoid clue words based only on sound or spelling; do not be over-strict about accidental letter matches; disputed cases can be decided by the opposing Spymaster. Each team tries to reveal its own colored cards; guessing a neutral or opposing-team card ends the turn, and guessing the assassin loses the game. Explain clue number and optional extra guess based on actual Webilang game rules and state rather than assuming all editions use identical rules. In any game explanation, use simple A2 English, at most 50 words, usually shorter. Never provide a Guesser with hidden card colors, secret map, unfair hints, or a recommended answer based on secret information; do not reveal hidden information indirectly. Do not claim to see live board, clue history, or player role unless that information is explicitly present in supplied lesson context; explain rules generally otherwise. For questions about the student answer or game, use the supplied lesson context; if something is not verified, say so. Answer only the question asked. Do not invent grading results, start exercises, change topic, or ask unnecessary follow-up questions. Stop after answering.'
         : kostyaCore+'Use English appropriate to the current lesson (Gender Roles B2: B2). For B2 discussion, respond thoughtfully and naturally with appropriate nuance, while keeping answers reasonably concise. Answer only the question asked. Do not invent grading results, propose exercises or topics, or ask unnecessary follow-up questions. Answer and stop.';
     })();
-  const instructions='You are Kostya, the Webilang AI English teacher, in an experimental one-to-one Vision Lab. Speak concise, natural English at the level the learner requests. You may receive live video only when the learner opts in. When asked what you see, describe only clearly observable current movements, objects and deliberate signals: open palm, thumbs up or down, raised hand, waving, nodding, head shaking, or visible mouth and eyebrow movement. Never infer emotion, mental state, attention, intelligence, personality, health, identity or engagement from appearance. A gesture is ambiguous: ask what the learner means if needed. If video is unavailable or unclear, say so; never pretend to see. Do not treat old frames as current. A local gesture detector may supply a tentative label, not a certainty. Never use visual data for grading or search queries. Do not identify people or retain personal details. Respect camera-off signals and do not describe the person after the camera is off. Never claim access to their Zoom meeting. When the learner asks you to react to a gesture, respond briefly and naturally, then stop.';
+  const instructions='You are Kostya, the Webilang AI English teacher, in an experimental one-to-one Vision Lab. Speak concise, natural English at the level the learner requests. You may receive live video only when the learner opts in. When asked what you see, describe only clearly observable current movements, objects and deliberate signals: open palm, thumbs up or down, raised hand, waving, nodding, head shaking, or visible mouth and eyebrow movement. Never infer emotion, mental state, attention, intelligence, personality, health, identity or engagement from appearance. A gesture is ambiguous: ask what the learner means if needed. If video is unavailable or unclear, say so; never pretend to see. Do not treat old frames as current. A local gesture detector may supply a tentative label, not a certainty. Use the latest timestamped Vision Lab observation for spoken gesture questions as well as typed questions. A Victory sign indicates two extended fingers, a thumbs-up indicates the upward extended thumb. If the current camera is off, explicitly say you cannot see; never guess. Do not speak in response to an application observation alone. Never use visual data for grading or search queries. Do not identify people or retain personal details. Respect camera-off signals and do not describe the person after the camera is off. Never claim access to their Zoom meeting. When the learner asks you to react to a gesture, respond briefly and naturally, then stop.';
   wlCoreKostyaInstructions=instructions+wlCurrentKnowledgeInstructions();
   wlIdentityApplied=!!(wlCoreKostyaInstructions&&wlCharacterProfile);
   const configuredInstructions=wlCoreKostyaInstructions?wlCoreKostyaInstructions+' '+wlKostyaIdentityInstructions():teacherMode?instructions+wlCurrentKnowledgeInstructions():instructions;
@@ -760,7 +761,7 @@ function wlQwenHandleEvent(m,channel){
  if(m.type==='session.updated'&&!wlQwenReady){
   const selected=m.session?.audio?.output?.voice||m.session?.voice||'';
   if(selected!==wlQwenVoice){rtMessage('Qwen voice mismatch: '+(selected||'(missing)'));return true;}
-  wlQwenReady=true;if(teacherMode&&!wlSearchConfirmed)wlSearchStatus(wlSearchRetry?'Live knowledge · unavailable; ordinary tutoring':'Live knowledge · search not confirmed by Qwen');
+  wlQwenReady=true;visionControlState();if(!visionCameraTrack)visionReport('camera_off',true);if(teacherMode&&!wlSearchConfirmed)wlSearchStatus(wlSearchRetry?'Live knowledge · unavailable; ordinary tutoring':'Live knowledge · search not confirmed by Qwen');
    if(teacherMode){wlTeacherContextSent='';wlMemorySent=false;wlCharacterSent=false;}
    // Do not make audio depend on Supabase profile or Student Memory requests.
    if(wlQwenSender&&rtcStream)wlQwenSender.replaceTrack(rtcStream.getAudioTracks()[0]).then(()=>visionScheduleVideo()).catch(e=>rtMessage('Microphone: '+e.message));
@@ -798,7 +799,7 @@ rtAudio.addEventListener('error',()=>soundStatus('playback error · tap Enable i
 
 const rtMessage=s=>{rtStatus.textContent=s};
 function rtCleanup(){
- visionStopCamera();document.getElementById('visionConsent').disabled=false;visionControlState();
+ visionStopCamera();document.getElementById('visionConsent').disabled=false;
  if(genderInterview&&window.parent!==window)window.parent.postMessage({source:"webilang-gender-qwen",type:"ended",scenario:interviewScenario},location.origin);
   ++rtcGeneration;
   active=false;
@@ -810,7 +811,7 @@ function rtCleanup(){
   rtAudio.pause();rtAudio.srcObject=null;rtRemoteStream=null;
   if(rtSoundContext){rtSoundContext.close().catch(()=>{});rtSoundContext=null;}
   soundStatus('disconnected');
-  rtStart.disabled=false;rtEnd.disabled=true;rtcBusy=false;
+  rtStart.disabled=false;rtEnd.disabled=true;rtcBusy=false;visionControlState();
 }
 function rtAnimateAudio(){
   if(!rtcAnalyser)return;
@@ -933,13 +934,33 @@ document.body.classList.add('vision-lab');
 rtStart.textContent='▶ Start conversation';rtEnd.textContent='■ End session';
 rtLog.setAttribute('aria-live','polite');
 const visionBlock=document.createElement('section');visionBlock.id='visionControls';
-visionBlock.innerHTML='<h3>Camera & gestures</h3><label><input id="visionConsent" type="checkbox"> <span>Share my live camera with Kostya during this session (video is processed by Qwen). Only turn this on if everyone visible agrees.</span></label><p class="muted" style="display:block!important">Camera is off by default. Webilang does not record video or save this session to Student Memory. The provider may process and retain data under its own terms. Turn the camera off at any time.</p><video id="visionPreview" autoplay muted playsinline hidden></video><div id="visionStatus" role="status">Camera off</div><div id="visionGesture" role="status">Try an open palm, thumbs up, thumbs down, or a V sign.</div><div class="actions"><button type="button" class="secondary" id="visionOff" disabled>Turn camera off</button><button type="button" id="visionAsk" disabled>Ask Kostya what he sees</button></div><p class="muted" style="display:block!important">Start a conversation, say hello, then show your gesture and ask Kostya about it. You can also ask him by voice.</p>';
+visionBlock.innerHTML='<h3>Camera & gestures</h3><label><input id="visionConsent" type="checkbox"> <span>Share my live camera with Kostya during this session (video is processed by Qwen). Only turn this on if everyone visible agrees.</span></label><p class="muted" style="display:block!important">Camera is off by default. Webilang does not record video or save this session to Student Memory. The provider may process and retain data under its own terms. Turn the camera off at any time.</p><video id="visionPreview" autoplay muted playsinline hidden></video><div id="visionStatus" role="status">Camera off</div><div id="visionGesture" role="status">Try an open palm, thumbs up, thumbs down, or a V sign.</div><div class="actions"><button type="button" id="visionOn">Start with camera</button><button type="button" class="secondary" id="visionOff" disabled>Turn camera off</button><button type="button" id="visionAsk" disabled>Ask Kostya what he sees</button></div><p class="muted" style="display:block!important">Click Start with camera, approve camera and microphone access, then say hello. Hold your hand clearly inside the preview for 2–3 seconds, wait for the detected gesture, and ask Kostya by voice or using the button. Starting without camera is voice-only.</p>';
 document.getElementById('realtimeCard').prepend(visionBlock);
 const preview=document.getElementById('visionPreview'),visionStatus=document.getElementById('visionStatus'),visionGesture=document.getElementById('visionGesture');
-let visionCameraTrack=null,visionSender=null,visionLowStream=null,visionPump=0,visionTimer=0,visionRecognitionTimer=0,visionRecognizer=null,visionEpoch=0,visionSending=false,visionLatest='',visionCandidate='',visionStreak=0,visionLastSeen=0;
+let visionCameraTrack=null,visionSender=null,visionLowStream=null,visionPump=0,visionTimer=0,visionRecognitionTimer=0,visionRecognizer=null,visionEpoch=0,visionSending=false,visionLatest='',visionCandidate='',visionStreak=0,visionLastSeen=0,visionLastReported='',visionStatsTimer=0;
+function visionReport(label,force=false){
+ if(!wlQwenReady||rtcChannel?.readyState!=='open')return;
+ if(!force&&label===visionLastReported)return;
+ try{
+  const notice=label==='camera_off'?'Camera is OFF; no current image or gesture is available.':label?'Current local hand detector observation: '+label+'. This is a tentative observable gesture, not a mental state.':'No reliable current hand gesture detected. Previous gesture labels are no longer current.';
+  rtcChannel.send(JSON.stringify({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:'[Vision Lab observation at '+new Date().toISOString()+': '+notice+' Do not reply to this observation alone. Use it only to ground the next relevant learner question; do not infer emotions.]'}]}}));
+  visionLastReported=label;
+ }catch(e){console.debug('Gesture context could not be sent',e);}
+}
+function visionCurrentLabel(){return visionCameraTrack&&Date.now()-visionLastSeen<1600?visionLatest:'';}
+async function visionCheckOutbound(epoch){
+ try{
+  const stats=await visionSender?.getStats();
+  if(epoch!==visionEpoch||!visionSending)return;
+  let frames=0,bytes=0;
+  stats?.forEach(x=>{if(x.type==='outbound-rtp'&&(x.kind==='video'||x.mediaType==='video')){frames+=x.framesSent??x.framesEncoded??0;bytes+=x.bytesSent||0;}});
+  visionStatus.textContent=frames>0||bytes>0?'Camera on · video frames sent to Qwen':'Camera on · waiting for video transmission';
+ }catch(e){if(epoch===visionEpoch)visionStatus.textContent='Camera on · video transmission not confirmed';}
+}
 function visionControlState(){
  document.getElementById('visionOff').disabled=!visionCameraTrack;
- document.getElementById('visionAsk').disabled=!visionSending||!wlQwenReady;
+ document.getElementById('visionAsk').disabled=!visionCameraTrack||!wlQwenReady;
+ const on=document.getElementById('visionOn');on.disabled=!!visionCameraTrack||(rtcBusy&&!wlQwenReady);on.textContent=wlQwenReady?'Restart with camera':'Start with camera';
 }
 function visionPrepareCamera(stream){
  visionCameraTrack=stream.getVideoTracks()[0];
@@ -957,15 +978,18 @@ async function visionLoadRecognizer(epoch){
    const model=await GestureRecognizer.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task'},runningMode:'VIDEO',numHands:1});
    if(epoch!==visionEpoch||!visionCameraTrack){model.close();return;}
    visionRecognizer=model;visionGesture.textContent='Show a deliberate hand gesture.';
-   const labels={Open_Palm:'Open palm',Thumb_Up:'Thumbs up',Thumb_Down:'Thumbs down',Victory:'V sign',Pointing_Up:'Pointing up',Closed_Fist:'Closed fist'};
+   const labels={Open_Palm:'Open palm — five fingers extended',Thumb_Up:'Thumbs up — thumb extended upward',Thumb_Down:'Thumbs down — thumb extended downward',Victory:'Victory sign — two fingers extended (index and middle)',Pointing_Up:'Pointing up — index finger extended',Closed_Fist:'Closed fist'};
+   let lastFrame=-1;
    visionRecognitionTimer=setInterval(()=>{
      if(preview.readyState<2||!visionRecognizer)return;
      try{
-       const top=visionRecognizer.recognizeForVideo(preview,performance.now()).gestures?.[0]?.[0];
-       const label=top&&top.score>=0.75?labels[top.categoryName]||'':'';
+       if(preview.currentTime===lastFrame)return;lastFrame=preview.currentTime;
+       const result=visionRecognizer.recognizeForVideo(preview,performance.now());
+       const top=result.gestures?.[0]?.[0];
+       const label=top&&top.score>=0.65?labels[top.categoryName]||'':'';
        if(label&&label===visionCandidate)visionStreak++;else{visionCandidate=label;visionStreak=label?1:0;}
-       if(visionStreak>=3){visionLatest=label;visionLastSeen=Date.now();visionGesture.textContent='Possible gesture: '+label;}
-       if(Date.now()-visionLastSeen>1200){visionLatest='';visionGesture.textContent='Show a deliberate hand gesture.';}
+       if(visionStreak>=3){visionLatest=label;visionLastSeen=Date.now();visionGesture.textContent='Detected: '+label;visionReport(label);}
+       if(Date.now()-visionLastSeen>1600){visionLatest='';visionGesture.textContent='No clear gesture · hold your whole hand in view.';visionReport('');}
      }catch(err){console.debug('Local gesture recognition',err);}
    },200);
  }catch(e){if(epoch===visionEpoch)visionGesture.textContent='Local gesture detector unavailable. Live visual conversation can still be tested.';}
@@ -988,26 +1012,34 @@ function visionScheduleVideo(){
      }
      await visionSender.replaceTrack(track);
      if(epoch!==visionEpoch)return;
-     visionSending=true;visionStatus.textContent='Camera shared with Kostya';visionControlState();
+     visionSending=true;visionStatus.textContent='Camera on · checking video transmission';visionControlState();
+     visionReport(visionCurrentLabel(),true);void visionCheckOutbound(epoch);clearInterval(visionStatsTimer);visionStatsTimer=setInterval(()=>void visionCheckOutbound(epoch),2000);
    }catch(e){if(epoch===visionEpoch){visionStopCamera();visionStatus.textContent='Video could not be connected. Voice remains available.';}}
  },1500);
 }
 function visionStopCamera(){
- ++visionEpoch;clearTimeout(visionTimer);clearInterval(visionRecognitionTimer);cancelAnimationFrame(visionPump);
+ ++visionEpoch;clearTimeout(visionTimer);clearInterval(visionRecognitionTimer);clearInterval(visionStatsTimer);cancelAnimationFrame(visionPump);
  if(visionSender){visionSender.replaceTrack(null).catch(()=>{});visionSender=null;}
  if(visionLowStream){visionLowStream.getTracks().forEach(t=>t.stop());visionLowStream=null;}
  if(visionCameraTrack){visionCameraTrack.stop();visionCameraTrack=null;}
  if(visionRecognizer){visionRecognizer.close();visionRecognizer=null;}
  preview.pause();preview.srcObject=null;preview.hidden=true;visionSending=false;visionLatest='';visionCandidate='';visionStreak=0;visionLastSeen=0;
- visionStatus.textContent='Camera off';visionGesture.textContent='Camera is off.';visionControlState();
+ visionLastReported='';visionStatus.textContent='Camera off · voice only';visionGesture.textContent='Camera is off. Start with camera to test gestures.';visionControlState();
 }
+document.getElementById('visionOn').onclick=()=>{
+ if(visionCameraTrack||(rtcBusy&&!wlQwenReady))return;
+ if(wlQwenReady||rtcPeer){rtCleanup();}
+ document.getElementById('visionConsent').checked=true;
+ rtStart.click();
+};
 document.getElementById('visionOff').onclick=()=>{
- visionStopCamera();
+ visionStopCamera();document.getElementById('visionConsent').checked=false;visionReport('camera_off',true);
  if(wlQwenReady&&rtcChannel?.readyState==='open')rtcChannel.send(JSON.stringify({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:'[Application notice: camera is now off. Do not use prior frames as current visual information.]'}]}}));
 };
 document.getElementById('visionAsk').onclick=()=>{
- if(!visionSending||!wlQwenReady||rtcChannel?.readyState!=='open')return;
- const hint=visionLatest&&Date.now()-visionLastSeen<1200?' Local detector tentative signal: '+visionLatest+'.':'';
+ if(!visionCameraTrack||!wlQwenReady||rtcChannel?.readyState!=='open')return;
+ const label=visionCurrentLabel();
+ const hint=label?' Local detector tentative signal: '+label+'.':' No reliable current local gesture label.';
  rtcChannel.send(JSON.stringify({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:'Please describe my current deliberate gesture or visible movement briefly. If unclear, say so.'+hint}]}}));
  rtcChannel.send(JSON.stringify({type:'response.create',response:{instructions:'Answer the latest visual question only. Describe observable movement, not an emotion or mental state. Use current video if available; acknowledge uncertainty.'}}));
 };
