@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "version": "2026-12-04.1",
+  "scope": "Kostya Vision Lab",
+  "records": [
+    {
+      "id": "P001",
+      "status": "approved",
+      "context": "Teacher selects a topic and starts an interactive mini-lesson",
+      "signal": "Explicit start button",
+      "response": "Introduce the selected topic, ask whether the learner is ready, and wait. Continue in short interactive turns until the learner ends the lesson.",
+      "rationale": "The teacher reported that the topic-specific start button worked well.",
+      "evidence": "Teacher live test, 2026-12-04"
+    },
+    {
+      "id": "P002",
+      "status": "approved",
+      "context": "After a clear yes/no question",
+      "signal": "Deliberate nod or horizontal head shake",
+      "response": "Treat the nod as possible yes and the shake as possible no in the immediate question context. Respond to its meaning, not its appearance. Wait for speech if the student is speaking; ignore incidental gestures.",
+      "rationale": "Preserve natural turn-taking; the teacher reported successful contextual nod and shake responses.",
+      "evidence": "Teacher live test, 2026-12-04"
+    },
+    {
+      "id": "P003",
+      "status": "approved",
+      "context": "Learner requests another example or changes topic",
+      "signal": "Spoken request or gesture answering a relevant question",
+      "response": "Preserve the current target grammar or topic unless explicitly changed. After an explicit topic change, retain the interactive methodology: explain, demonstrate, ask one question, wait.",
+      "rationale": "Earlier observed failure: unrelated past simple example during present continuous and comprehension checks stopping after a topic change.",
+      "evidence": "Teacher feedback, 2026-12-04; updated cycle tested via topic button"
+    },
+    {
+      "id": "P004",
+      "status": "approved",
+      "context": "Comprehension check after an explanation",
+      "signal": "Possible yes or no",
+      "response": "On yes, offer a short application task on the same topic. On no, explain differently with another relevant example and check again. A no to an offer of another example means move to practice, not change topic.",
+      "rationale": "Scaffold without assuming that gestures prove comprehension or mastery.",
+      "evidence": "Teaching policy developed in the Vision Lab iteration; not independently validated across all situations"
+    },
+    {
+      "id": "P005",
+      "status": "approved",
+      "context": "Learner is speaking or teacher is explaining without an explicit question",
+      "signal": "Incidental movement, nod, or unclear gesture",
+      "response": "Continue listening or explaining; do not interrupt. Never infer emotion, attention, identity, ability or mastery from facial appearance or movement. Ask for clarification if needed.",
+      "rationale": "Use deliberate communicative signals only; protect learner agency.",
+      "evidence": "Design safeguard; not a measured live-test outcome"
+    }
+  ]
+}
