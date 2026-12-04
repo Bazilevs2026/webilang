@@ -4,11 +4,12 @@
 .video.custom-mode rtk-meeting{opacity:0;pointer-events:none}.classroom-gallery{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;padding:12px;color:#fff;overflow:auto;background:#14241d;z-index:2}.camera-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;flex:1;align-content:center;min-height:0}.camera-tile{position:relative;background:#263a30;border-radius:12px;overflow:hidden;min-height:120px;aspect-ratio:4/3;max-height:100%}.camera-tile video{width:100%;height:100%;display:block;object-fit:contain;background:#14241d}.camera-tile.local video{transform:scaleX(-1)}.tile-label{position:absolute;bottom:8px;left:8px;background:#102017d9;padding:5px 9px;border-radius:7px;font-size:13px;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tile-placeholder{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font-size:14px;color:#dce9df;text-align:center;padding:15px}.screen-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;flex:3;min-height:0}.screen-grid .camera-tile{aspect-ratio:auto;min-height:140px}.classroom-gallery.has-screen .camera-grid{flex:1;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));align-content:stretch}.classroom-gallery.has-screen .camera-tile:not(.screen){min-height:80px;aspect-ratio:auto}.gallery-top{display:flex;justify-content:space-between;align-items:center;font-size:13px;gap:8px}.gallery-top span{color:#dce8df}.media-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.media-toolbar button{font-size:14px}.media-toolbar .off{background:#a83d42;color:white}
 .classroom-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,320px);gap:12px;align-items:stretch;margin-top:14px}.classroom-workspace>.video{margin:0}.classroom-chat{min-width:0;background:#fff;border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;height:clamp(550px,76vh,1000px);overflow:hidden}.chat-head{padding:14px;border-bottom:1px solid var(--line)}.chat-head h3{margin:0;font-size:16px}.chat-head p{margin:4px 0 0;font-size:12px}.chat-feed{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:12px}.chat-item{padding:10px 12px;background:#edf3e9;border-radius:10px;overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px}.chat-meta{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:11px;color:#516c5a;margin-bottom:4px;font-weight:650}.chat-form{padding:12px;border-top:1px solid var(--line)}.chat-form textarea{width:100%;min-height:65px;max-height:130px;resize:vertical;font:inherit;border:1px solid #b9c9bd;border-radius:8px;padding:9px}.chat-form button{width:100%;margin-top:7px}.chat-form p{font-size:12px;margin:6px 0 0}.chat-form p.error{padding:5px;border-radius:5px}.chat-empty{font-size:13px;color:#61756a;text-align:center;padding:16px 3px}.chat-link{color:#246448;text-decoration:underline}@media(max-width:850px){.classroom-workspace{grid-template-columns:1fr}.classroom-chat{height:400px}.classroom-workspace>.video{height:clamp(390px,63vh,750px);min-height:390px}}
 .presentation-stage{background:#f4f7f1;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;flex:3;min-height:180px;color:#234332}.presentation-header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}.presentation-header strong{font-size:14px}.presentation-header span{color:#4b6c56;font-size:12px}.presentation-header button{font-size:12px;padding:6px 9px}.presentation-stage .screen-grid{flex:1;min-height:0}.presentation-stage .screen-grid .camera-tile{background:#101f17;border-radius:6px;color:white}.presentation-stage .screen-grid .tile-label{display:none}.presentation-stage.preview-hidden{flex:0;min-height:0}.presentation-stage.preview-hidden .screen-grid{display:none}.classroom-gallery.has-screen .camera-grid{flex:1;min-height:110px}.classroom-gallery.has-screen .camera-tile:not(.screen){max-height:180px}.gallery-top{flex-shrink:0}.classroom-gallery.has-screen .gallery-top{border-top:1px solid #57705e;padding-top:9px}.classroom-gallery.has-screen .camera-grid{align-content:start}.presentation-stage .tile-placeholder{color:#dce9df}
+.share-approval{margin-top:12px;padding:12px 14px;border:1px solid #c9dbc9;border-radius:12px;background:#edf5eb}.share-approval h3{margin:0 0 5px;font-size:15px}.share-approval p{margin:5px 0;font-size:13px}.approval-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 0;border-top:1px solid #d2e0d1}.approval-row button{font-size:13px;padding:8px 11px}.approval-row .actions{margin:0}.approval-name{font-weight:700;font-size:14px}.approval-status{color:#36573f;font-size:13px}.approval-status.error{color:#902f30}
 </style><script type="module">import {defineCustomElements} from 'https://cdn.jsdelivr.net/npm/@cloudflare/realtimekit-ui@latest/loader/index.es2017.js';defineCustomElements();</script></head><body><main>
 <header><a href="/webilang-global/webilang-missions.html">← Webilang Global</a><span class="pill">Phase 1 · group video pilot</span></header>
 <h1>Webilang Classroom</h1><p id="subtitle">Start a small-group lesson, invite your students and share your screen. No Zoom account required.</p>
 <section class="card setup" id="setup"><h2 id="setupTitle">Start a lesson</h2><form id="roomForm"><label for="name">Your display name</label><input id="name" required maxlength="42" autocomplete="nickname" placeholder="Your name"><div id="hostFields"><label for="topic">Lesson topic</label><input id="topic" required maxlength="120" value="English conversation"><div id="teacherAuth" class="status" role="status">Checking your Webilang teacher account…</div><div id="teacherAuthActions" class="actions hidden"><a href="/webilang-global/" target="_blank" rel="noopener">Sign in to Webilang</a><button type="button" class="secondary" id="checkTeacher">Check sign-in again</button></div></div><div class="actions"><button type="submit" id="prepare" disabled>Create classroom</button></div></form><p id="setupStatus" role="status" class="status hidden"></p><p class="note">Recording, transcription and Kostya's live classroom participation are not enabled in this phase. Rooms are intended for invited adults during initial testing.</p></section>
-<section class="card stage hidden" id="room"><div class="row"><div><div class="eyebrow">Live classroom</div><h2 id="roomTopic">Lesson</h2></div><div class="actions"><button id="leave" class="danger">Leave classroom</button></div></div><div id="inviteArea"><label for="inviteUrl">Student invitation link · expires 24 hours after room creation</label><div class="copyrow"><input id="inviteUrl" readonly><button id="copy" class="secondary">Copy student link</button></div><p class="muted">Share the same invitation with each invited student. Anyone holding the link can request access, subject to your room preset; do not post it publicly.</p></div><div class="joinready" id="joinArea"><div><h2>Classroom ready</h2><p>Join to connect your microphone and camera.</p><button id="join">Join video classroom</button></div></div><p id="roomStatus" class="status" role="status">Preparing meeting…</p><div class="media-toolbar"><button id="micToggle" disabled>Mute mic</button><button id="camToggle" disabled>Turn camera on</button><button id="camRestart" class="secondary" disabled>Restart camera</button><button id="shareScreen" class="secondary" disabled>Share screen</button><button id="stopShare" class="secondary" disabled>Stop sharing</button><button id="refreshMedia" class="secondary" disabled>Refresh remote video</button><button id="nativeView" class="secondary" disabled>Meeting controls / chat</button></div><p id="mediaDiagnostic" class="muted" role="status">Video diagnostics will appear after joining.</p><div id="classroomWorkspace" class="classroom-workspace hidden"><div class="video hidden" id="video"></div><aside class="classroom-chat" aria-label="Classroom chat"><div class="chat-head"><h3>Classroom chat</h3><p>Messages to everyone in this meeting</p></div><div id="chatFeed" class="chat-feed" role="log" aria-live="polite" aria-label="Public chat messages"><p class="chat-empty">Join the classroom to start chatting.</p></div><form id="chatForm" class="chat-form"><textarea id="chatText" maxlength="2000" rows="2" placeholder="Type a message…" aria-label="Message to everyone" disabled></textarea><button type="submit" id="chatSend" disabled>Send to everyone</button><p id="chatStatus" role="status">Connecting to chat…</p></form></aside></div><p class="muted">Screen sharing requires a compatible browser and your RealtimeKit preset's screen-sharing permission. Use the classroom's built-in gallery and media controls. No recordings are requested by Webilang.</p></section>
+<section class="card stage hidden" id="room"><div class="row"><div><div class="eyebrow">Live classroom</div><h2 id="roomTopic">Lesson</h2></div><div class="actions"><button id="leave" class="danger">Leave classroom</button></div></div><div id="inviteArea"><label for="inviteUrl">Student invitation link · expires 24 hours after room creation</label><div class="copyrow"><input id="inviteUrl" readonly><button id="copy" class="secondary">Copy student link</button></div><p class="muted">Share the same invitation with each invited student. Anyone holding the link can request access, subject to your room preset; do not post it publicly.</p></div><div class="joinready" id="joinArea"><div><h2>Classroom ready</h2><p>Join to connect your microphone and camera.</p><button id="join">Join video classroom</button></div></div><p id="roomStatus" class="status" role="status">Preparing meeting…</p><div class="media-toolbar"><button id="micToggle" disabled>Mute mic</button><button id="camToggle" disabled>Turn camera on</button><button id="camRestart" class="secondary" disabled>Restart camera</button><button id="shareScreen" class="secondary" disabled>Share screen</button><button id="stopShare" class="secondary" disabled>Stop sharing</button><button id="refreshMedia" class="secondary" disabled>Refresh remote video</button><button id="nativeView" class="secondary" disabled>Meeting controls / chat</button></div><section id="shareApproval" class="share-approval hidden" aria-label="Screen sharing permission"><h3 id="shareApprovalTitle">Screen-sharing requests</h3><p id="shareApprovalStatus" class="approval-status" role="status"></p><div id="shareRequestList"></div></section><p id="mediaDiagnostic" class="muted" role="status">Video diagnostics will appear after joining.</p><div id="classroomWorkspace" class="classroom-workspace hidden"><div class="video hidden" id="video"></div><aside class="classroom-chat" aria-label="Classroom chat"><div class="chat-head"><h3>Classroom chat</h3><p>Messages to everyone in this meeting</p></div><div id="chatFeed" class="chat-feed" role="log" aria-live="polite" aria-label="Public chat messages"><p class="chat-empty">Join the classroom to start chatting.</p></div><form id="chatForm" class="chat-form"><textarea id="chatText" maxlength="2000" rows="2" placeholder="Type a message…" aria-label="Message to everyone" disabled></textarea><button type="submit" id="chatSend" disabled>Send to everyone</button><p id="chatStatus" role="status">Connecting to chat…</p></form></aside></div><p class="muted">Screen sharing requires a compatible browser and your RealtimeKit preset's screen-sharing permission. Students request permission from the teacher before sharing in the Webilang interface. This is a classroom workflow, not a provider-enforced media permission. No recordings are requested by Webilang.</p></section>
 </main><script>
 const $=id=>document.getElementById(id),qs=new URLSearchParams(location.search);
 const invite=qs.get('invite')||'',guest=!!invite;
@@ -17,7 +18,8 @@ let authClient=null,teacherReady=false,checkingTeacher=false;
 let gallery=null,camGrid=null,screenGrid=null,nativeMode=false,mediaBusy=false;
 let presentationStage=null,showOwnPresentation=false,wasSharing=false;const tiles=new Map();
 const remoteStates=new Map();
-let chatConnection=null,chatListener=null,chatGeneration=0,chatSending=false,chatJoined=false,chatHistoryTimer=0;const chatMessages=new Map(),chatDeleted=new Set();let galleryListeners=[],gridConfigured=false,gridConfiguring=false;
+let chatConnection=null,chatListener=null,chatGeneration=0,chatSending=false,chatJoined=false,chatHistoryTimer=0;const chatMessages=new Map(),chatDeleted=new Set();
+const SHARE_PREFIX='[Webilang screen permission v1] ';let shareRequestId='',shareDecision='idle',shareSending=false,shareApprovalGeneration=0,shareStopInFlight=false;const shareRequests=new Map();let sharePanelSignature='';let galleryListeners=[],gridConfigured=false,gridConfiguring=false;
 function msg(id,text,error=false){const el=$(id);el.textContent=text;el.classList.remove('hidden');el.classList.toggle('error',error);}
 function loadSdk(){if(typeof window.RealtimeKitClient?.init==='function')return Promise.resolve();return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@cloudflare/realtimekit@latest/dist/browser.js';s.async=true;const timer=setTimeout(()=>reject(Error('Video SDK load timed out')),20000);s.onload=()=>{clearTimeout(timer);typeof window.RealtimeKitClient?.init==='function'?resolve():reject(Error('Video SDK unavailable'));};s.onerror=()=>{clearTimeout(timer);reject(Error('Could not load video SDK'));};document.head.append(s);});}
 async function checkTeacher(){
@@ -60,7 +62,7 @@ $('join').onclick=async()=>{if(api||busy)return;busy=true;$('join').disabled=tru
 
 function chatStatus(text,error=false){$('chatStatus').textContent=text;$('chatStatus').classList.toggle('error',error);}
 function publicText(m){return !!m&&m.type==='text'&&typeof m.message==='string'&&typeof m.id==='string'&&!(Array.isArray(m.targetUserIds)&&m.targetUserIds.length);}
-function addChatMessage(m){if(publicText(m)&&!chatDeleted.has(m.id))chatMessages.set(m.id,m);}
+function addChatMessage(m){if(publicText(m)&&!chatDeleted.has(m.id)){if(parseShareControl(m)){processShareControl(m);return;}chatMessages.set(m.id,m);}}
 function appendChatText(el,body){
  const pieces=String(body).split(/(https?:\/\/[^\s<>]+)/g);for(const piece of pieces){
   if(/^https?:\/\//.test(piece)){try{const u=new URL(piece);if(['https:','http:'].includes(u.protocol)){const a=document.createElement('a');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.className='chat-link';a.textContent=piece;el.append(a);continue;}}catch(e){}}
@@ -74,7 +76,7 @@ function renderChat(){
  for(const m of ordered){const item=document.createElement('article');item.className='chat-item';const meta=document.createElement('div');meta.className='chat-meta';const sender=document.createElement('span');sender.textContent=String(m.displayName||'Participant').slice(0,80);const stamp=document.createElement('span');const date=new Date(m.timeMs||m.time);stamp.textContent=Number.isFinite(date.getTime())?date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';meta.append(sender,stamp);const content=document.createElement('div');appendChatText(content,m.message);item.append(meta,content);root.append(item);}
  if(bottom)root.scrollTop=root.scrollHeight;
 }
-function chatAllowed(){const p=api?.self?.permissions?.chatPublic;return !(p===false||p?.text===false||p?.canSendText===false);}
+function chatAllowed(){const p=api?.self?.permissions?.chatPublic;return !(p===false||p?.canSend===false||p?.text===false||p?.canSendText===false);}
 async function syncChatHistory(gen){const c=chatConnection;if(!c||gen!==chatGeneration)return;try{
  const messages=typeof c.fetchPublicMessages==='function'?await c.fetchPublicMessages({timestamp:Date.now(),limit:100,direction:'before'}):c.messages;
  if(gen!==chatGeneration||c!==chatConnection)return;
@@ -96,7 +98,7 @@ function updateChatControls(joined){
  if(!joined&&chatJoined){chatJoined=false;chatStatus('Waiting for meeting connection…');}
 }
 function disconnectChat(){
- ++chatGeneration;clearTimeout(chatHistoryTimer);
+ resetShareApproval();++chatGeneration;clearTimeout(chatHistoryTimer);
  if(chatConnection&&chatListener){try{if(typeof chatConnection.off==='function')chatConnection.off('chatUpdate',chatListener);else chatConnection.removeListener?.('chatUpdate',chatListener);}catch(e){}}
  chatConnection=null;chatListener=null;chatSending=false;chatJoined=false;chatMessages.clear();chatDeleted.clear();$('chatText').value='';$('chatText').disabled=true;$('chatSend').disabled=true;$('chatFeed').replaceChildren();chatStatus('Connecting to chat…');
 }
@@ -108,6 +110,82 @@ $('chatForm').onsubmit=async e=>{e.preventDefault();const body=$('chatText').val
  }catch(e){if(gen===chatGeneration)chatStatus('Could not send: '+String(e.message||e)+'. Check the meeting chat permissions.',true);}
  finally{if(gen===chatGeneration){chatSending=false;updateChatControls(api?.self?.roomState==='joined');$('chatText').focus();}}};
 $('chatText').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('chatForm').requestSubmit();}});
+
+
+function parseShareControl(m){
+ if(!publicText(m)||!m.message.startsWith(SHARE_PREFIX))return null;
+ try{const x=JSON.parse(m.message.slice(SHARE_PREFIX.length));if(!['request','approve','decline','revoke'].includes(x.action)||typeof x.request!=='string'||!/^[a-zA-Z0-9-]{12,80}$/.test(x.request)||typeof x.target!=='string'||x.target.length>160)return null;return x;}catch(e){return null;}
+}
+function sharePeers(){return (api?.participants?.joined?.toArray?.()||[]).filter(p=>p&&p.id!==api?.self?.id);}
+function identityMatches(p,id){return !!p&&typeof id==='string'&&!!id&&(p.id===id||p.userId===id);}
+function shareHost(){return !guest&&api?.self?.roomState==='joined';}
+function shareProviderAllowed(){const p=api?.self?.permissions?.canProduceScreenshare;return p!=='NOT_ALLOWED'&&p!=='CAN_REQUEST';}
+function shareStatus(text,error=false){const el=$('shareApprovalStatus');el.textContent=text;el.classList.toggle('error',error);}
+function resetShareApproval(){++shareApprovalGeneration;shareRequestId='';shareDecision='idle';shareSending=false;shareStopInFlight=false;shareRequests.clear();sharePanelSignature='';$('shareApproval').classList.add('hidden');$('shareRequestList').replaceChildren();shareStatus('');}
+function processShareControl(m){
+ const x=parseShareControl(m);if(!x||!api?.self)return;
+ const time=Number(m.timeMs)||new Date(m.time).getTime()||0;if(!time||Date.now()-time>15*60*1000||time>Date.now()+60000)return;
+ const sender=sharePeers().find(p=>identityMatches(p,m.userId));
+ if(!sender)return;
+ if(shareHost()&&x.action==='request'&&sender.isHost!==true&&identityMatches(sender,x.target)){
+  if(!shareRequests.has(x.request)){shareRequests.set(x.request,{id:x.request,participantId:sender.id,senderId:m.userId,name:String(sender.name||m.displayName||'Student').slice(0,80),status:'pending',time});sharePanelSignature='';}
+  return;
+ }
+ if(guest&&sender.isHost===true&&identityMatches(api.self,x.target)&&x.request===shareRequestId&&x.action!=='request'){
+  // Decisions are accepted only from SDK-identified hosts, for this device's fresh request.
+  if(x.action==='approve'&&shareDecision==='pending'){shareDecision='approved';shareStatus(shareProviderAllowed()?'Teacher approved. Click Share screen to choose your content.':'Teacher approved, but the RealtimeKit preset blocks screen sharing. Ask your teacher to check the preset.',!shareProviderAllowed());}
+  else if(x.action==='decline'&&shareDecision==='pending'){shareDecision='declined';shareStatus('Teacher declined your request. You can ask again later.');}
+  else if(x.action==='revoke'&&shareDecision==='approved'){shareDecision='revoked';shareStatus('Teacher ended your screen-sharing permission.');void stopUnapprovedShare();}
+ }
+}
+async function sendShareControl(action,request,target){
+ if(!chatConnection||typeof chatConnection.sendTextMessage!=='function'||!chatAllowed())throw Error('Public meeting chat must be enabled for requests.');
+ await chatConnection.sendTextMessage(SHARE_PREFIX+JSON.stringify({action,request,target}));
+}
+async function requestShare(){
+ if(!guest||shareSending||shareDecision==='pending'||!api?.self)return;
+ const self=api.self,gen=shareApprovalGeneration;
+ if(!sharePeers().some(p=>p.isHost===true)){shareStatus('Waiting for the teacher to join the classroom.',true);return;}
+ if(!shareProviderAllowed()){shareStatus('Your RealtimeKit preset blocks screen sharing. The teacher must enable it in Cloudflare before approval can work.',true);return;}
+ shareSending=true;shareRequestId=crypto.randomUUID?.()||('request-'+Date.now()+'-'+Math.random().toString(36).slice(2));shareDecision='pending';
+ shareStatus('Requesting permission…');updateShare();
+ try{await sendShareControl('request',shareRequestId,String(self.userId||self.id));if(gen===shareApprovalGeneration&&shareDecision==='pending')shareStatus('Request sent. Waiting for the teacher…');}
+ catch(e){if(gen===shareApprovalGeneration){shareDecision='idle';shareRequestId='';shareStatus('Could not send request: '+String(e.message||e),true);}}
+ finally{if(gen===shareApprovalGeneration){shareSending=false;updateShare();}}
+}
+async function decideShare(record,action){
+ if(!shareHost()||shareSending||!sharePeers().some(p=>p.id===record.participantId)||!((record.status==='pending'&&['approve','decline'].includes(action))||(record.status==='approved'&&action==='revoke')))return;
+ const gen=shareApprovalGeneration;shareSending=true;sharePanelSignature='';renderShareApproval(true);
+ try{await sendShareControl(action,record.id,record.senderId);if(gen!==shareApprovalGeneration)return;record.status=action==='approve'?'approved':action==='decline'?'declined':'revoked';shareStatus(record.name+': '+record.status+'.');}
+ catch(e){if(gen===shareApprovalGeneration)shareStatus('Could not send decision: '+String(e.message||e),true);}
+ finally{if(gen===shareApprovalGeneration){shareSending=false;sharePanelSignature='';updateShare();}}
+}
+async function stopUnapprovedShare(){
+ if(!guest||shareDecision==='approved'||shareStopInFlight||!api?.self?.screenShareEnabled)return;
+ shareStopInFlight=true;const self=api.self,gen=shareApprovalGeneration;
+ try{await self.disableScreenShare();}catch(e){if(gen===shareApprovalGeneration)shareStatus('Could not stop sharing automatically. Click Stop sharing.',true);}
+ finally{if(gen===shareApprovalGeneration)shareStopInFlight=false;}
+}
+function renderShareApproval(joined){
+ $('shareApproval').classList.toggle('hidden',!joined);
+ if(!joined)return;
+ const root=$('shareRequestList');
+ if(guest){
+  $('shareApprovalTitle').textContent='Screen sharing';
+  if(shareDecision==='idle'&&!shareSending&&!$('shareApprovalStatus').textContent)shareStatus(shareProviderAllowed()?'Ask the teacher before sharing your screen.':'Screen sharing is blocked by the meeting preset.',!shareProviderAllowed());
+  return;
+ }
+ $('shareApprovalTitle').textContent='Student screen-sharing requests';
+ const peers=sharePeers(),ids=new Set(peers.map(p=>p.id));const list=[...shareRequests.values()].filter(r=>ids.has(r.participantId)&&['pending','approved'].includes(r.status));
+ const signature=JSON.stringify(list.map(r=>[r.id,r.status]))+'|'+shareSending;
+ if(signature===sharePanelSignature)return;sharePanelSignature=signature;root.replaceChildren();
+ if(!list.length){shareStatus('No pending requests. Students ask for permission before sharing.');return;}
+ const pending=list.filter(r=>r.status==='pending').length;
+ shareStatus(pending?pending+' student request'+(pending===1?'':'s')+' waiting for your decision.':'Student sharing permission granted for this classroom.');
+ for(const r of list){const row=document.createElement('div');row.className='approval-row';const label=document.createElement('div');label.className='approval-name';label.textContent=r.name+(r.status==='pending'?' wants to share their screen':' · sharing allowed');const actions=document.createElement('div');actions.className='actions';
+  for(const [action,title] of r.status==='pending'?[['approve','Allow'],['decline','Decline']]:[['revoke','Revoke permission']]){const b=document.createElement('button');b.type='button';b.textContent=title;b.className=action==='approve'?'':'secondary';b.disabled=shareSending;b.onclick=()=>void decideShare(r,action);actions.append(b);}
+  row.append(label,actions);root.append(row);}
+}
 
 function mountGallery(){
  connectChat();
@@ -220,8 +298,8 @@ function refreshGallery(){
  $('galleryCount').textContent=participants.length+' participant'+(participants.length===1?'':'s');
  $('mediaDiagnostic').textContent='Participants: '+participants.length+' · Your camera: '+(self.videoEnabled?'on':'off')+' · Video track: '+(self.videoTrack?.readyState||'none')+' · Mic: '+(self.audioEnabled?'on':'off')+' · Screen shares: '+screens+' · Remote video subscriptions: '+(subMap?subscribedPeers.length: 'unknown')+(peers.length?' / '+peers.length+' · '+peers.map(p=>{const a=subs.get(p.id)||p;return String(p.name||'Participant').slice(0,28)+': '+String(p.videoEnabled===true||a.videoEnabled===true)+' / '+(a.videoTrack?.readyState||p.videoTrack?.readyState||'no track')+' / '+(tiles.get(String(p.id)+':camera')?.video.videoWidth||0)+'px / '+(tiles.get(String(p.id)+':camera')?.mode||'none');}).join(' | '):'');
 }
-function updateShare(){const self=api?.self;const joined=self?.roomState==='joined';updateChatControls(joined);$('shareScreen').disabled=!joined||mediaBusy||typeof self?.enableScreenShare!=='function'||self?.screenShareEnabled===true;$('stopShare').disabled=!joined||mediaBusy||typeof self?.disableScreenShare!=='function'||self?.screenShareEnabled!==true;
- $('micToggle').disabled=!joined||mediaBusy;$('camToggle').disabled=!joined||mediaBusy;$('camRestart').disabled=!joined||mediaBusy;$('nativeView').disabled=!api||!gallery;
+function updateShare(){const self=api?.self;const joined=self?.roomState==='joined';updateChatControls(joined);renderShareApproval(joined);$('shareScreen').textContent=guest&&shareDecision!=='approved'?(shareDecision==='pending'?'Waiting for teacher…':'Request screen sharing'):'Share screen';$('shareScreen').disabled=!joined||mediaBusy||shareSending||typeof self?.enableScreenShare!=='function'||self?.screenShareEnabled===true||(guest&&(shareDecision==='pending'||!shareProviderAllowed()));if(joined&&guest&&shareDecision!=='approved'&&self?.screenShareEnabled)void stopUnapprovedShare();$('stopShare').disabled=!joined||mediaBusy||typeof self?.disableScreenShare!=='function'||self?.screenShareEnabled!==true;
+ $('micToggle').disabled=!joined||mediaBusy;$('camToggle').disabled=!joined||mediaBusy;$('camRestart').disabled=!joined||mediaBusy;$('nativeView').disabled=!api||!gallery;$('nativeView').classList.toggle('hidden',guest);
  $('micToggle').textContent=self?.audioEnabled===true?'Mute mic':'Unmute mic';$('camToggle').textContent=self?.videoEnabled===true?'Turn camera off':'Turn camera on';
  $('micToggle').classList.toggle('off',self?.audioEnabled!==true);$('camToggle').classList.toggle('off',self?.videoEnabled!==true);
  $('refreshMedia').disabled=!joined||mediaBusy;
@@ -234,7 +312,7 @@ $('camRestart').onclick=()=>mediaAction(async self=>{if(self.videoEnabled)await 
 $('nativeView').onclick=()=>{nativeMode=!nativeMode;$('video').classList.toggle('custom-mode',!nativeMode);gallery?.classList.toggle('hidden',nativeMode);$('nativeView').textContent=nativeMode?'Return to classroom gallery':'Meeting controls / chat';};
 $('refreshMedia').onclick=async()=>{if(!api?.self||mediaBusy)return;for(const key of tiles.keys())if(!key.startsWith('self:'))dropTile(key);gridConfigured=false;await configureSmallGroup();refreshGallery();msg('roomStatus','Remote video refreshed. Check subscription and track status.');};
 function clearGallery(){disconnectChat();$('classroomWorkspace').classList.add('hidden');for(const off of galleryListeners)off();galleryListeners=[];remoteStates.clear();gridConfigured=false;gridConfiguring=false;for(const key of tiles.keys())dropTile(key);gallery=null;camGrid=null;screenGrid=null;presentationStage=null;showOwnPresentation=false;wasSharing=false;nativeMode=false;$('video').classList.remove('custom-mode');$('mediaDiagnostic').textContent='Video diagnostics will appear after joining.';}
-$('shareScreen').onclick=async()=>{try{await api.self.enableScreenShare();msg('roomStatus','Screen-sharing request completed.');}catch(e){msg('roomStatus','Screen sharing unavailable: '+String(e.message||e),true);}updateShare();};
+$('shareScreen').onclick=async()=>{if(guest&&shareDecision!=='approved'){await requestShare();return;}if(!api?.self||!shareProviderAllowed())return;try{await api.self.enableScreenShare();msg('roomStatus','Screen-sharing request completed.');}catch(e){msg('roomStatus','Screen sharing unavailable: '+String(e.message||e),true);}updateShare();};
 $('stopShare').onclick=async()=>{try{await api.self.disableScreenShare();msg('roomStatus','Screen sharing stopped.');}catch(e){msg('roomStatus',String(e.message||e),true);}updateShare();};
 $('leave').onclick=async()=>{++session;clearInterval(poll);$('leave').disabled=true;try{if(api?.self?.screenShareEnabled)await api.self.disableScreenShare();}catch(e){}try{await api?.leave?.();}catch(e){}clearGallery();api=null;token='';element=null;$('video').replaceChildren();$('video').classList.add('hidden');$('room').classList.add('hidden');$('setup').classList.remove('hidden');$('leave').disabled=false;for(const id of ['shareScreen','stopShare','micToggle','camToggle','camRestart','nativeView','refreshMedia'])$(id).disabled=true;msg('setupStatus','You left the classroom. Other participants may still be connected.');};
 </script></body></html>
