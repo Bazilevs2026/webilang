@@ -758,7 +758,7 @@ function wlQwenHandleEvent(m,channel){
         ? kostyaCore+'In the Video Games lesson, speak at CEFR A2 only: common words, simple grammar, short clear sentences. When explaining grammar, vocabulary, or a student answer, give a clear, helpful explanation of no more than 50 English words. Use fewer words when possible. Include one short example if it helps. For a simple factual question, answer in 15 to 30 words. For reading pronunciation checks, stay very brief (5 to 20 words), compare only with the visible text and do not invent errors. For Webilang Code Names (Codenames) and Team Battle, know these rules: two teams, Blue and Red, each with one Spymaster and one Guesser in four-player mode; the Spymaster sees the secret colors, the Guesser does not. The Spymaster gives one spoken or typed word and a number related to the meanings of the words their team should guess; no extra explanations, spelling, letter or position clues. Do not give a word still visible on the board, its grammatical form, or a part of a still-unrevealed compound word: AIR is invalid while AIRPORT is unrevealed, FOOT while FOOTBALL is unrevealed. Once a card is revealed, that word no longer blocks the clue, provided no other visible word does. Avoid clue words based only on sound or spelling; do not be over-strict about accidental letter matches; disputed cases can be decided by the opposing Spymaster. Each team tries to reveal its own colored cards; guessing a neutral or opposing-team card ends the turn, and guessing the assassin loses the game. Explain clue number and optional extra guess based on actual Webilang game rules and state rather than assuming all editions use identical rules. In any game explanation, use simple A2 English, at most 50 words, usually shorter. Never provide a Guesser with hidden card colors, secret map, unfair hints, or a recommended answer based on secret information; do not reveal hidden information indirectly. Do not claim to see live board, clue history, or player role unless that information is explicitly present in supplied lesson context; explain rules generally otherwise. For questions about the student answer or game, use the supplied lesson context; if something is not verified, say so. Answer only the question asked. Do not invent grading results, start exercises, change topic, or ask unnecessary follow-up questions. Stop after answering.'
         : kostyaCore+'Use English appropriate to the current lesson (Gender Roles B2: B2). For B2 discussion, respond thoughtfully and naturally with appropriate nuance, while keeping answers reasonably concise. Answer only the question asked. Do not invent grading results, propose exercises or topics, or ask unnecessary follow-up questions. Answer and stop.';
     })();
-  const instructions='You are Kostya, the Webilang AI English teacher, in an experimental one-to-one Vision Lab. Speak concise, natural English at the level the learner requests. You may receive live video only when the learner opts in. When asked what you see, describe only clearly observable current movements, objects and deliberate signals: open palm, thumbs up or down, raised hand, waving, nodding, head shaking, or visible mouth and eyebrow movement. Never infer emotion, mental state, attention, intelligence, personality, health, identity or engagement from appearance. A gesture is ambiguous: ask what the learner means if needed. If video is unavailable or unclear, say so; never pretend to see. Do not treat old frames as current. A local gesture detector may supply a tentative label, not a certainty. Use the latest timestamped Vision Lab observation for spoken gesture questions as well as typed questions. A Victory sign indicates two extended fingers, a thumbs-up indicates the upward extended thumb. A deliberate vertical nod conventionally means yes, and a horizontal head shake conventionally means no in this practice, unless the learner indicates a different convention. Interpret the response against the immediately preceding question: yes to another example means give another example; no to readiness means pause. Never conclude mastery or emotion from a gesture. In the opt-in silent yes/no exercise or contextual lesson mode, respond to the application-provided answer when explicitly requested. Respond to the communicative purpose of a deliberate answer rather than describing its appearance. In normal lesson explanations, incidental nods require no response. A negative answer to an offer of help does not necessarily mean disagreement with the lesson content. If the current camera is off, explicitly say you cannot see; never guess. Do not speak in response to an application observation alone. Never use visual data for grading or search queries. Do not identify people or retain personal details. Respect camera-off signals and do not describe the person after the camera is off. Never claim access to their Zoom meeting. When the learner asks you to react to a gesture, respond briefly and naturally. During an explicitly requested mini-lesson, continue the lesson in short turns, performing the teaching action appropriate to the preceding answer, and ask one question at a time. Use clear yes/no questions when inviting nonverbal responses and open questions for spoken language practice. Do not equate agreement or a nod with learning.';
+  const instructions='You are Kostya, the Webilang AI English teacher, in an experimental one-to-one Vision Lab. Speak concise, natural English at the level the learner requests. Maintain the active lesson topic across turns, especially when asked for another example or to continue. If teaching present continuous, use am/is/are + verb-ing; never substitute past simple or another tense unless explicitly requested. Do not let gesture observations distract you from the requested grammar or vocabulary. Check that the example actually demonstrates the target construction before speaking. You may receive live video only when the learner opts in. When asked what you see, describe only clearly observable current movements, objects and deliberate signals: open palm, thumbs up or down, raised hand, waving, nodding, head shaking, or visible mouth and eyebrow movement. Never infer emotion, mental state, attention, intelligence, personality, health, identity or engagement from appearance. A gesture is ambiguous: ask what the learner means if needed. If video is unavailable or unclear, say so; never pretend to see. Do not treat old frames as current. A local gesture detector may supply a tentative label, not a certainty. Use the latest timestamped Vision Lab observation for spoken gesture questions as well as typed questions. A Victory sign indicates two extended fingers, a thumbs-up indicates the upward extended thumb. A deliberate vertical nod conventionally means yes, and a horizontal head shake conventionally means no in this practice, unless the learner indicates a different convention. Interpret the response against the immediately preceding question: yes to another example means give another example; no to readiness means pause. Never conclude mastery or emotion from a gesture. In the opt-in silent yes/no exercise or contextual lesson mode, respond to the application-provided answer when explicitly requested. Respond to the communicative purpose of a deliberate answer rather than describing its appearance. In normal lesson explanations, incidental nods require no response. A negative answer to an offer of help does not necessarily mean disagreement with the lesson content. If the current camera is off, explicitly say you cannot see; never guess. Do not speak in response to an application observation alone. Never use visual data for grading or search queries. Do not identify people or retain personal details. Respect camera-off signals and do not describe the person after the camera is off. Never claim access to their Zoom meeting. When the learner asks you to react to a gesture, respond briefly and naturally. During an explicitly requested mini-lesson, continue the lesson in short turns, performing the teaching action appropriate to the preceding answer, and ask one question at a time. Use clear yes/no questions when inviting nonverbal responses and open questions for spoken language practice. Do not equate agreement or a nod with learning.';
   wlCoreKostyaInstructions=instructions+wlCurrentKnowledgeInstructions();
   wlIdentityApplied=!!(wlCoreKostyaInstructions&&wlCharacterProfile);
   const configuredInstructions=wlCoreKostyaInstructions?wlCoreKostyaInstructions+' '+wlKostyaIdentityInstructions():teacherMode?instructions+wlCurrentKnowledgeInstructions():instructions;
@@ -913,10 +913,10 @@ if(document.body.classList.contains('kostya-teacher')){
    const field=block.querySelector('#wlKostyaQuestion'),status=block.querySelector('#wlKostyaTypedStatus'),value=field.value.trim();
    if(!value)return;
    if(!rtcChannel||rtcChannel.readyState!=='open'){status.textContent=interviewScenario==='russian_kostya_teacher'?'Сначала нажмите «Говорить с Костей».':'First press Start / Talk to Kostya to connect.';return;}
-   wlSendTeacherContext();
+   wlSendTeacherContext();visionRememberLearner(value);lessonQuestionConsumed=true;visionLessonClear();
    try{
      rtcChannel.send(JSON.stringify({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:value.slice(0,3500)}]}}));
-     rtcChannel.send(JSON.stringify({type:'response.create',response:{instructions:'Respond to the learner’s most recent typed message, using the latest shared currentExercise, lastCheck, or student draft, as relevant to the activeSection. Be concise, specific, and supportive. Do not say there is no draft when the learner is working in Reading or Grammar. If the current exercise is missing, ask them to click the relevant item.'}}));
+     rtcChannel.send(JSON.stringify({type:'response.create',response:{instructions:'Respond directly to the learner’s typed message in this standalone Vision Lab. Do not refer to nonexistent lesson exercises or drafts. Be concise and accurate. '+visionTopicContext()+''}}));
      status.textContent=interviewScenario==='russian_kostya_teacher'?'Отправлено. Костя отвечает голосом.':'Sent. Kostya is responding by voice.';field.value='';
    }catch(err){status.textContent='Could not send: '+(err.message||err)}
  };
@@ -958,56 +958,73 @@ let visionFace=null,visionHeadTimer=0,visionHeadLabel='',visionHeadAt=0,visionHe
 const headTest=document.getElementById('visionHeadTest'),headInput=document.getElementById('visionHeadInput'),visionMode=document.getElementById('visionMode');
 const visionAuto=document.getElementById('visionAutoReact'),visionAutoStatus=document.getElementById('visionAutoStatus');
 let lessonQuestion='',lessonQuestionAt=0,lessonPending=null,lessonTimer=0,lessonSpeaking=false,lessonResponding=false,lessonResponseBusy=false,lessonTranscript='',lessonResponseId='',lessonLastDone='',lessonLastTranscript='',lessonLastVoiceAt=0;
+let lessonTopic='',lessonLastTeacher='',lessonLastLearner='',lessonFinishedAt=0,lessonEarlyGesture=null,lessonArmTimer=0,lessonQuestionConsumed=false;
+const grammarTopics=['present perfect continuous','past perfect continuous','future perfect continuous','present continuous','past continuous','future continuous','present perfect','past perfect','future perfect','present simple','past simple','future simple'];
+function visionTopicFrom(text){const t=String(text||'').toLowerCase();return grammarTopics.find(x=>t.includes(x)||t.includes(x.replace('continuous','progressive')))||'';}
+function visionRememberLearner(text){lessonLastLearner=String(text||'').trim().slice(0,1000);const topic=visionTopicFrom(lessonLastLearner);if(topic){lessonTopic=topic;document.getElementById('visionLessonTopic').value=topic;}}
+function visionTopicContext(){return 'Stay on the active lesson topic: '+(lessonTopic||'the latest topic explicitly requested by the learner')+'. Most recent learner request: '+(lessonLastLearner||'none recorded')+'. Last teacher turn: '+(lessonLastTeacher||'none recorded')+'. An example or explanation must illustrate the same grammar structure, not a different tense. For present continuous use am/is/are + verb-ing; for past simple use the past form, not present continuous. Do not switch unless the learner explicitly requests it.';}
 function visionIsYesNo(text){
- const q=(String(text||'').trim().match(/(?:^|[.!?]\s+)([^.!?]+\?)\s*$/)?.[1]?.trim()||'').replace(/^(?:okay|right|so|now|well|great)[, ]+\s*/i,'');
- if(/^(?:ready|all clear|any questions|another example)\s*\?$/i.test(q))return q;
- if(!q||!/^(?:am|is|are|was|were|do|does|did|have|has|had|can|could|will|would|shall|should|may|might|must)\b/i.test(q)||/\bor\b/i.test(q))return '';
+ const raw=String(text||'').trim();
+ const q=raw.split(/(?<=[.!?])\s+/).pop()?.trim().replace(/^(?:okay|right|so|now|well|great|alright)[, ]+\s*/i,'')||'';
+ if(/^(?:ready|all clear|any questions|another example|make sense|understood)[?.!]?$/i.test(q))return q;
+ if(!q||! /^(?:am|is|are|was|were|do|does|did|have|has|had|can|could|will|would|shall|should|may|might|must)\b/i.test(q)||/\bor\b/i.test(q))return '';
+ if(!q.endsWith('?')&&!/^(?:are you|do you|did you|have you|would you|could you|can you|will you|shall we|should we|is (?:that|this|it)|does (?:that|this|it)|has (?:that|this|it))\b/i.test(q))return '';
  return q.slice(0,300);
+}
+function visionArmQuestion(text){
+ if(visionPracticeStage||lessonQuestionConsumed||!visionAuto.checked||!visionCameraTrack)return;
+ const q=visionIsYesNo(text);
+ if(!q){visionAutoStatus.textContent='Waiting for a yes/no question';return;}
+ lessonQuestion=q;lessonQuestionAt=Date.now();
+ visionAutoStatus.textContent='Awaiting your answer: '+q;
+ if(lessonEarlyGesture&&Date.now()-lessonEarlyGesture.at<4500){const e=lessonEarlyGesture;lessonEarlyGesture=null;visionLessonGesture(e.label);}
 }
 function visionLessonClear(message){
  clearTimeout(lessonTimer);lessonPending=null;lessonQuestion='';lessonQuestionAt=0;
  visionAutoStatus.textContent=message||(visionAuto.checked?'Waiting for a yes/no question':'Automatic gesture responses off');
 }
 function visionLessonEvent(m){
+ if(m.type==='conversation.item.input_audio_transcription.completed'&&String(m.transcript||'').trim()){visionRememberLearner(m.transcript);lessonQuestionConsumed=true;visionLessonClear('Spoken answer received');lessonEarlyGesture=null;}
  if(!visionAuto.checked||!visionCameraTrack)return;
  if(m.type==='input_audio_buffer.speech_started'){
-  lessonSpeaking=true;lessonLastVoiceAt=Date.now();visionLessonClear('Listening to your spoken answer');return;
+  lessonSpeaking=true;lessonLastVoiceAt=Date.now();visionAutoStatus.textContent='Listening to your spoken answer';return;
  }
  if(m.type==='input_audio_buffer.speech_stopped'){lessonSpeaking=false;lessonLastVoiceAt=Date.now();return;}
  if(m.type==='response.created'){
   const id=m.response?.id||m.response_id||'';
   if(id&&id===lessonResponseId)return;
-  lessonResponseId=id;lessonResponseBusy=true;lessonTranscript='';visionLessonClear('Kostya is speaking');return;
+  lessonResponseId=id;lessonResponseBusy=true;lessonTranscript='';lessonLastTranscript='';lessonQuestionConsumed=false;lessonEarlyGesture=null;clearTimeout(lessonArmTimer);visionLessonClear('Kostya is speaking');return;
  }
  if(['response.audio_transcript.done','response.output_audio_transcript.done','response.output_audio_transcript.completed'].includes(m.type)){
-  const t=String(m.transcript||'').trim();if(t&&t!==lessonLastTranscript){lessonTranscript+=(lessonTranscript?' ':'')+t;lessonLastTranscript=t;}
+  const t=String(m.transcript||'').trim();if(t&&t!==lessonLastTranscript){lessonTranscript+=(lessonTranscript?' ':'')+t;lessonLastTranscript=t;if(!lessonResponseBusy&&Date.now()-lessonFinishedAt<5000){lessonLastTeacher=t;visionArmQuestion(t);}}
  }
  if(m.type==='response.done'){
   const id=m.response?.id||m.response_id||m.event_id||'';
-  if(id&&id===lessonLastDone)return;lessonLastDone=id;lessonResponseBusy=false;lessonResponding=false;
+  if(id&&id===lessonLastDone)return;lessonLastDone=id;lessonResponseBusy=false;lessonResponding=false;lessonFinishedAt=Date.now();
   const output=m.response?.output||[];
   const texts=Array.isArray(output)?output.flatMap(o=>Array.isArray(o.content)?o.content.map(c=>c.transcript||c.text||''):[]):[];
   const complete=texts.filter(Boolean).join(' ')||lessonTranscript;
   lessonTranscript='';lessonLastTranscript='';
   if(visionPracticeStage)return;
-  const q=visionIsYesNo(complete);
-  if(q){lessonQuestion=q;lessonQuestionAt=Date.now();visionHeadSamples=[];visionAutoStatus.textContent='Listening for a nod or head shake';}
-  else visionLessonClear('Waiting for a yes/no question');
+  if(complete){lessonLastTeacher=complete.slice(-1800);visionArmQuestion(complete);}
+  else {visionAutoStatus.textContent='Waiting for question transcript';clearTimeout(lessonArmTimer);lessonArmTimer=setTimeout(()=>{if(!lessonQuestion)visionAutoStatus.textContent='No yes/no question confirmed';},1800);}
  }
 }
 function visionLessonGesture(label){
- if(!visionAuto.checked||!visionCameraTrack||!wlQwenReady||visionPracticeStage||lessonSpeaking||lessonResponding||lessonResponseBusy||!lessonQuestion||Date.now()-lessonQuestionAt>25000||Date.now()-lessonLastVoiceAt<700)return;
+ if(!visionAuto.checked||!visionCameraTrack||!wlQwenReady||visionPracticeStage||lessonSpeaking||lessonResponding||lessonQuestionConsumed)return;
+ if(lessonResponseBusy||!lessonQuestion){if(lessonResponseBusy||Date.now()-lessonFinishedAt<5000)lessonEarlyGesture={label,at:Date.now()};return;}
+ if(Date.now()-lessonQuestionAt>35000)return;
  if(lessonPending)return;
  lessonPending={label,question:lessonQuestion,at:Date.now()};
  const send=()=>{
   const p=lessonPending;
-  if(!p||!visionAuto.checked||!visionCameraTrack||lessonSpeaking||lessonResponseBusy||visionPracticeStage||Date.now()-p.at>4000||Date.now()-lessonQuestionAt>25000||lessonQuestion!==p.question||rtcChannel?.readyState!=='open'){visionLessonClear();return;}
-  if(active){lessonTimer=setTimeout(send,180);return;}
+  if(!p||!visionAuto.checked||!visionCameraTrack||lessonSpeaking||lessonResponseBusy||visionPracticeStage||Date.now()-p.at>6500||Date.now()-lessonQuestionAt>35000||lessonQuestion!==p.question||rtcChannel?.readyState!=='open'){visionLessonClear();return;}
+  if(active||Date.now()-lessonLastVoiceAt<900){lessonTimer=setTimeout(send,180);return;}
   const yes=p.label.startsWith('Nod'),q=p.question;
-  visionLessonClear('Interpreting your '+(yes?'nod':'head shake')+' in context…');lessonResponding=true;
+  visionLessonClear('Interpreting your '+(yes?'nod':'head shake')+' in context…');lessonQuestionConsumed=true;lessonResponding=true;
   try{
-   rtcChannel.send(JSON.stringify({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:'[Opt-in contextual gesture answer: the learner gave a deliberate '+(yes?'vertical nod (possible yes)':'horizontal head shake (possible no)')+' in response to your question: '+q+'. Treat this as a tentative communicative answer, not evidence of emotion or mastery.]'}]}}));
-   rtcChannel.send(JSON.stringify({type:'response.create',response:{instructions:'Respond naturally to the meaning of the silent answer in context. If they want another example, give one; if they are not ready, allow time; if they disagree, invite their reasoning; if they agree, continue the discussion. Do not merely announce the gesture. Clarify ambiguity. One brief pedagogically useful turn, then listen.'}}));
+   rtcChannel.send(JSON.stringify({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:'[Opt-in contextual gesture answer: the learner gave a deliberate '+(yes?'vertical nod (possible yes)':'horizontal head shake (possible no)')+' in response to your question: '+q+'. Treat this as a tentative communicative answer, not evidence of emotion or mastery. '+visionTopicContext()+']'}]}}));
+   rtcChannel.send(JSON.stringify({type:'response.create',response:{instructions:'Respond naturally to the meaning of the silent answer in context. If they want another example, give one; if they are not ready, allow time; if they disagree, invite their reasoning; if they agree, continue the discussion. Do not merely announce the gesture. Clarify ambiguity. One brief pedagogically useful turn, then listen. '+visionTopicContext()}}));
   }catch(e){lessonResponding=false;visionAutoStatus.textContent='Could not send gesture answer';}
  };
  lessonTimer=setTimeout(send,650);
@@ -1015,7 +1032,7 @@ function visionLessonGesture(label){
 visionAuto.onchange=()=>{lessonSpeaking=false;lessonResponseBusy=false;lessonResponding=false;lessonTranscript='';lessonLastTranscript='';visionLessonClear();visionControlState();};
 document.getElementById('visionLessonStart').onclick=()=>{
  if(!visionAuto.checked||!visionCameraTrack||!visionFace||!wlQwenReady||visionPracticeStage||lessonResponseBusy||lessonResponding||active||rtcChannel?.readyState!=='open')return;
- const topic=document.getElementById('visionLessonTopic').value.trim().slice(0,160)||'English conversation';
+ const topic=document.getElementById('visionLessonTopic').value.trim().slice(0,160)||'English conversation';lessonTopic=topic;lessonLastLearner='Start an interactive lesson about '+topic;lessonLastTeacher='';lessonQuestionConsumed=false;
  visionLessonClear('Starting the mini-lesson');
  lessonResponseBusy=true;
  try{
@@ -1231,7 +1248,7 @@ function visionScheduleVideo(){
  },1500);
 }
 function visionStopCamera(){
- visionAuto.checked=false;lessonSpeaking=false;lessonResponseBusy=false;lessonResponding=false;lessonTranscript='';lessonLastTranscript='';lessonResponseId='';lessonLastDone='';visionLessonClear();
+ clearTimeout(lessonArmTimer);lessonEarlyGesture=null;lessonTopic='';lessonLastTeacher='';lessonLastLearner='';lessonQuestionConsumed=false;lessonFinishedAt=0;visionAuto.checked=false;lessonSpeaking=false;lessonResponseBusy=false;lessonResponding=false;lessonTranscript='';lessonLastTranscript='';lessonResponseId='';lessonLastDone='';visionLessonClear();
  ++visionEpoch;visionHeadLoading=false;visionHandLoading=false;visionHeadFrameCount=0;visionLastHeadFrame=0;headInput.textContent='Camera input: off';clearInterval(visionHeadTimer);if(visionFace){visionFace.close();visionFace=null;}visionHeadSamples=[];visionHeadLabel='';visionHeadAt=0;visionHeadStatus.textContent='Head movement detector · camera off';headTest.textContent='Head tracking: off';visionPracticeReset('Start a camera session first.');clearTimeout(visionTimer);clearInterval(visionRecognitionTimer);clearInterval(visionStatsTimer);cancelAnimationFrame(visionPump);
  if(visionSender){visionSender.replaceTrack(null).catch(()=>{});visionSender=null;}
  if(visionLowStream){visionLowStream.getTracks().forEach(t=>t.stop());visionLowStream=null;}
