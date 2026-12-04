@@ -136,32 +136,63 @@ async function configureSmallGroup(){
  }catch(e){gridConfigured=true;console.warn('Classroom grid sizing',e);}
  finally{gridConfiguring=false;}
 }
-function dropTile(key){const t=tiles.get(key);if(!t)return;try{if(t.screen)t.participant.deregisterScreenshareVideoElement?.(t.video);else t.participant.deregisterVideoElement?.(t.video);}catch(e){}t.video.srcObject=null;t.node.remove();tiles.delete(key);}
+function detachTile(t){
+ if(t.registered){try{if(t.screen)t.owner?.deregisterScreenshareVideoElement?.(t.video);else t.owner?.deregisterVideoElement?.(t.video);}catch(e){}}
+ t.registered=false;t.owner=null;t.video.srcObject=null;t.track=null;t.mode='none';
+}
+function dropTile(key){const t=tiles.get(key);if(!t)return;detachTile(t);t.node.remove();tiles.delete(key);}
 function bindTile(participant,local,screen,joinedPeer=participant,subscribed=true){
- const key=(local?'self':String(participant.id))+(screen?':screen':':camera');
- let t=tiles.get(key);if(t&&t.participant!==participant){dropTile(key);t=null;}
+ const key=(local?'self':String(joinedPeer.id))+(screen?':screen':':camera');
+ let t=tiles.get(key);
  if(!t){
   const node=document.createElement('div');node.className='camera-tile'+(local&&!screen?' local':'')+(screen?' screen':'');
-  const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=true;
+  const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=true;video.defaultMuted=true;video.setAttribute('playsinline','');
   const placeholder=document.createElement('div');placeholder.className='tile-placeholder';
   const label=document.createElement('div');label.className='tile-label';
-  node.append(video,placeholder,label);(screen?screenGrid:camGrid).append(node);t={participant,screen,node,video,placeholder,label,registered:false,track:null};tiles.set(key,t);
+  node.append(video,placeholder,label);(screen?screenGrid:camGrid).append(node);
+  t={screen,node,video,placeholder,label,registered:false,owner:null,track:null,mode:'none',attachedAt:0,lastPlay:0,lastFrameAt:0,lastTime:-1,error:''};tiles.set(key,t);
  }
- const state=!local&&!screen?remoteStates.get(participant.id):null;
- const track=screen?(participant.screenShareTracks?.video||joinedPeer.screenShareTracks?.video):(participant.videoTrack||state?.track||joinedPeer.videoTrack);
- const enabled=screen?(participant.screenShareEnabled===true||joinedPeer.screenShareEnabled===true):(state?.enabled??participant.videoEnabled??joinedPeer.videoEnabled);
- const explicitOff=state?.enabled===false||local&&enabled===false;
- const name=local?'You':String(participant.name||'Participant').slice(0,60);
- t.label.textContent=name+(screen?' · shared screen':'')+(!screen&&participant.audioEnabled!==true?' · mic off':'');
- const liveTrack=track?.readyState==='live'&&track.muted!==true&&track.enabled!==false;
- const live=!explicitOff&&subscribed&&liveTrack&&(enabled!==false||!local);
- if(!t.registered){try{if(screen&&typeof participant.registerScreenshareVideoElement==='function'){participant.registerScreenshareVideoElement(t.video);t.registered=true;}else if(!screen&&typeof participant.registerVideoElement==='function'){if(local)participant.registerVideoElement(t.video,true);else participant.registerVideoElement(t.video);t.registered=true;}}catch(e){}}
- if(live&&(t.track!==track||!t.video.srcObject?.getVideoTracks?.().length)){try{if(!t.video.srcObject?.getVideoTracks?.().includes(track))t.video.srcObject=new MediaStream([track]);t.track=track;t.video.play().catch(()=>{});}catch(e){}}
- if((explicitOff||!subscribed||!liveTrack)&&!t.registered&&t.video.srcObject){t.video.srcObject=null;t.track=null;}
- t.video.style.visibility=live?'visible':'hidden';
- t.placeholder.classList.toggle('hidden',live);
- t.placeholder.textContent=explicitOff?(screen?'Screen sharing off':'Camera off'):!subscribed?'Waiting for video subscription…':enabled===false&&!liveTrack?'Camera off / no video received':(screen?'Waiting for screen track…':'Waiting for camera track…');
- t.node.title=(local?'Local':subscribed?'Subscribed':'Not subscribed')+' · Camera state: '+String(enabled)+' · Track: '+(track?.readyState||'none')+' · Muted: '+String(track?.muted??'unknown');
+ // Keep the same video element for a participant ID. SDK participant wrappers can change.
+ // Use the canonical joined participant for SDK registration, not a subscription-list wrapper.
+ const source=local?participant:joinedPeer;
+ const candidates=screen?[participant.screenShareTracks?.video,source.screenShareTracks?.video]:[participant.videoTrack,source.videoTrack];
+ const track=candidates.find(x=>x?.readyState==='live'&&x.muted!==true&&x.enabled!==false)||candidates.find(x=>x?.readyState==='live')||null;
+ const enabled=screen?!!(participant.screenShareEnabled||source.screenShareEnabled):(source.videoEnabled===true||participant.videoEnabled===true);
+ const name=local?'You':String(source.name||participant.name||'Participant').slice(0,60);
+ t.label.textContent=name+(screen?' · shared screen':'')+(!screen&&source.audioEnabled!==true?' · mic off':'');
+ const allowed=enabled&&(local||subscribed||!!track);
+ const now=Date.now();
+ if(!allowed){
+  if(t.mode!=='none'||t.video.srcObject)detachTile(t);
+  t.lastTime=-1;t.lastFrameAt=0;t.video.style.visibility='hidden';t.placeholder.classList.remove('hidden');
+  t.placeholder.textContent=!enabled?(screen?'Screen sharing off':'Camera off'):'Waiting for video subscription…';
+  t.node.title=name+' · '+t.placeholder.textContent;return key;
+ }
+ if(t.mode==='none'){
+  t.attachedAt=now;t.lastFrameAt=0;t.lastTime=-1;t.error='';
+  try{
+   if(screen&&typeof source.registerScreenshareVideoElement==='function'){source.registerScreenshareVideoElement(t.video);t.registered=true;t.owner=source;t.mode='sdk';}
+   else if(!screen&&typeof source.registerVideoElement==='function'){if(local)source.registerVideoElement(t.video,true);else source.registerVideoElement(t.video);t.registered=true;t.owner=source;t.mode='sdk';}
+  }catch(e){t.error=String(e.message||e);}
+ }
+ const current=t.video.srcObject?.getVideoTracks?.()[0];
+ if(t.video.readyState>=2&&t.video.videoWidth>0&&t.video.currentTime!==t.lastTime){t.lastTime=t.video.currentTime;t.lastFrameAt=now;}
+ const stalled=now-(t.lastFrameAt||t.attachedAt)>3000;
+ // Do not mix SDK registration and direct MediaStream ownership of one element.
+ // If registration produces no decoded frames, detach once and use the actual received track.
+ if(track&&(t.mode==='none'||t.mode==='sdk'&&stalled||t.mode==='direct'&&(t.track!==track||current!==track))){
+  detachTile(t);try{t.video.srcObject=new MediaStream([track]);t.track=track;t.mode='direct';t.attachedAt=now;t.lastFrameAt=0;t.lastTime=-1;t.error='';}catch(e){t.error=String(e.message||e);}
+ }
+ if(t.mode==='direct'&&track&&stalled&&now-t.attachedAt>7000){
+  // Recover a stalled decoder without changing the sender's camera or the meeting.
+  try{t.video.srcObject=null;t.video.srcObject=new MediaStream([track]);t.attachedAt=now;t.lastFrameAt=0;t.lastTime=-1;}catch(e){t.error=String(e.message||e);}
+ }
+ if(t.video.srcObject&&(t.video.paused||t.video.readyState<2)&&now-t.lastPlay>1000){t.lastPlay=now;t.video.play().catch(e=>{t.error=String(e.message||e);});}
+ const rendering=t.video.readyState>=2&&t.video.videoWidth>0&&t.lastFrameAt>0&&now-t.lastFrameAt<4000;
+ // Keep the video visible during startup so browsers can decode it.
+ t.video.style.visibility='visible';t.placeholder.classList.toggle('hidden',rendering);
+ t.placeholder.textContent=t.error?'Playback: '+t.error.slice(0,100):!track&&!t.video.srcObject?'Waiting for incoming video track…':track?.muted?'Incoming track muted · waiting for video…':'Connecting video…';
+ t.node.title=name+' · '+t.mode+' · Track: '+(track?.readyState||'none')+' · Muted: '+String(track?.muted??'unknown')+' · Decoded: '+t.video.videoWidth+'×'+t.video.videoHeight+' · '+(rendering?'playing':'waiting');
  return key;
 }
 function refreshGallery(){
@@ -174,7 +205,7 @@ function refreshGallery(){
  for(const p of peers){const received=subs.get(p.id),subscribed=!subMap||!!received,source=received||p;wanted.add(bindTile(source,false,false,p,subscribed));if(source.screenShareEnabled===true||p.screenShareEnabled===true){wanted.add(bindTile(source,false,true,p,subscribed));screens++;}}
  for(const key of tiles.keys())if(!wanted.has(key))dropTile(key);screenGrid.classList.toggle('hidden',!screens);gallery.classList.toggle('has-screen',!!screens);
  $('galleryCount').textContent=participants.length+' participant'+(participants.length===1?'':'s');
- $('mediaDiagnostic').textContent='Participants: '+participants.length+' · Your camera: '+(self.videoEnabled?'on':'off')+' · Video track: '+(self.videoTrack?.readyState||'none')+' · Mic: '+(self.audioEnabled?'on':'off')+' · Screen shares: '+screens+' · Remote video subscriptions: '+(subMap?subscribedPeers.length: 'unknown')+(peers.length?' / '+peers.length+' · '+peers.map(p=>{const a=subs.get(p.id)||p;return String(p.name||'Participant').slice(0,28)+': '+String(remoteStates.get(p.id)?.enabled??a.videoEnabled)+' / '+(a.videoTrack?.readyState||'no track');}).join(' | '):'');
+ $('mediaDiagnostic').textContent='Participants: '+participants.length+' · Your camera: '+(self.videoEnabled?'on':'off')+' · Video track: '+(self.videoTrack?.readyState||'none')+' · Mic: '+(self.audioEnabled?'on':'off')+' · Screen shares: '+screens+' · Remote video subscriptions: '+(subMap?subscribedPeers.length: 'unknown')+(peers.length?' / '+peers.length+' · '+peers.map(p=>{const a=subs.get(p.id)||p;return String(p.name||'Participant').slice(0,28)+': '+String(p.videoEnabled===true||a.videoEnabled===true)+' / '+(a.videoTrack?.readyState||p.videoTrack?.readyState||'no track')+' / '+(tiles.get(String(p.id)+':camera')?.video.videoWidth||0)+'px / '+(tiles.get(String(p.id)+':camera')?.mode||'none');}).join(' | '):'');
 }
 function updateShare(){const self=api?.self;const joined=self?.roomState==='joined';updateChatControls(joined);$('shareScreen').disabled=!joined||mediaBusy||typeof self?.enableScreenShare!=='function'||self?.screenShareEnabled===true;$('stopShare').disabled=!joined||mediaBusy||typeof self?.disableScreenShare!=='function'||self?.screenShareEnabled!==true;
  $('micToggle').disabled=!joined||mediaBusy;$('camToggle').disabled=!joined||mediaBusy;$('camRestart').disabled=!joined||mediaBusy;$('nativeView').disabled=!api||!gallery;
