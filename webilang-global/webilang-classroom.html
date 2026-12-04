@@ -6,13 +6,14 @@
 <header><a href="/webilang-global/webilang-missions.html">← Webilang Global</a><span class="pill">Phase 1 · group video pilot</span></header>
 <h1>Webilang Classroom</h1><p id="subtitle">Start a small-group lesson, invite your students and share your screen. No Zoom account required.</p>
 <section class="card setup" id="setup"><h2 id="setupTitle">Start a lesson</h2><form id="roomForm"><label for="name">Your display name</label><input id="name" required maxlength="42" autocomplete="nickname" placeholder="Your name"><div id="hostFields"><label for="topic">Lesson topic</label><input id="topic" required maxlength="120" value="English conversation"><div id="teacherAuth" class="status" role="status">Checking your Webilang teacher account…</div><div id="teacherAuthActions" class="actions hidden"><a href="/webilang-global/" target="_blank" rel="noopener">Sign in to Webilang</a><button type="button" class="secondary" id="checkTeacher">Check sign-in again</button></div></div><div class="actions"><button type="submit" id="prepare" disabled>Create classroom</button></div></form><p id="setupStatus" role="status" class="status hidden"></p><p class="note">Recording, transcription and Kostya's live classroom participation are not enabled in this phase. Rooms are intended for invited adults during initial testing.</p></section>
-<section class="card stage hidden" id="room"><div class="row"><div><div class="eyebrow">Live classroom</div><h2 id="roomTopic">Lesson</h2></div><div class="actions"><button id="leave" class="danger">Leave classroom</button></div></div><div id="inviteArea"><label for="inviteUrl">Student invitation link · expires 24 hours after room creation</label><div class="copyrow"><input id="inviteUrl" readonly><button id="copy" class="secondary">Copy student link</button></div><p class="muted">Share the same invitation with each invited student. Anyone holding the link can request access, subject to your room preset; do not post it publicly.</p></div><div class="joinready" id="joinArea"><div><h2>Classroom ready</h2><p>Join to connect your microphone and camera.</p><button id="join">Join video classroom</button></div></div><p id="roomStatus" class="status" role="status">Preparing meeting…</p><div class="media-toolbar"><button id="micToggle" disabled>Mute mic</button><button id="camToggle" disabled>Turn camera on</button><button id="camRestart" class="secondary" disabled>Restart camera</button><button id="shareScreen" class="secondary" disabled>Share screen</button><button id="stopShare" class="secondary" disabled>Stop sharing</button><button id="nativeView" class="secondary" disabled>Meeting controls / chat</button></div><p id="mediaDiagnostic" class="muted" role="status">Video diagnostics will appear after joining.</p><div class="video hidden" id="video"></div><p class="muted">Screen sharing requires a compatible browser and your RealtimeKit preset's screen-sharing permission. Use the classroom's built-in gallery and media controls. No recordings are requested by Webilang.</p></section>
+<section class="card stage hidden" id="room"><div class="row"><div><div class="eyebrow">Live classroom</div><h2 id="roomTopic">Lesson</h2></div><div class="actions"><button id="leave" class="danger">Leave classroom</button></div></div><div id="inviteArea"><label for="inviteUrl">Student invitation link · expires 24 hours after room creation</label><div class="copyrow"><input id="inviteUrl" readonly><button id="copy" class="secondary">Copy student link</button></div><p class="muted">Share the same invitation with each invited student. Anyone holding the link can request access, subject to your room preset; do not post it publicly.</p></div><div class="joinready" id="joinArea"><div><h2>Classroom ready</h2><p>Join to connect your microphone and camera.</p><button id="join">Join video classroom</button></div></div><p id="roomStatus" class="status" role="status">Preparing meeting…</p><div class="media-toolbar"><button id="micToggle" disabled>Mute mic</button><button id="camToggle" disabled>Turn camera on</button><button id="camRestart" class="secondary" disabled>Restart camera</button><button id="shareScreen" class="secondary" disabled>Share screen</button><button id="stopShare" class="secondary" disabled>Stop sharing</button><button id="refreshMedia" class="secondary" disabled>Refresh remote video</button><button id="nativeView" class="secondary" disabled>Meeting controls / chat</button></div><p id="mediaDiagnostic" class="muted" role="status">Video diagnostics will appear after joining.</p><div class="video hidden" id="video"></div><p class="muted">Screen sharing requires a compatible browser and your RealtimeKit preset's screen-sharing permission. Use the classroom's built-in gallery and media controls. No recordings are requested by Webilang.</p></section>
 </main><script>
 const $=id=>document.getElementById(id),qs=new URLSearchParams(location.search);
 const invite=qs.get('invite')||'',guest=!!invite;
 let api=null,element=null,session=0,token='',busy=false,roomInvite='',topic='English conversation',poll=0;
 let authClient=null,teacherReady=false,checkingTeacher=false;
 let gallery=null,camGrid=null,screenGrid=null,nativeMode=false,mediaBusy=false;const tiles=new Map();
+const remoteStates=new Map();let galleryListeners=[],gridConfigured=false,gridConfiguring=false;
 function msg(id,text,error=false){const el=$(id);el.textContent=text;el.classList.remove('hidden');el.classList.toggle('error',error);}
 function loadSdk(){if(typeof window.RealtimeKitClient?.init==='function')return Promise.resolve();return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@cloudflare/realtimekit@latest/dist/browser.js';s.async=true;const timer=setTimeout(()=>reject(Error('Video SDK load timed out')),20000);s.onload=()=>{clearTimeout(timer);typeof window.RealtimeKitClient?.init==='function'?resolve():reject(Error('Video SDK unavailable'));};s.onerror=()=>{clearTimeout(timer);reject(Error('Could not load video SDK'));};document.head.append(s);});}
 async function checkTeacher(){
@@ -53,14 +54,35 @@ $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('inviteUrl
 $('join').onclick=async()=>{if(api||busy)return;busy=true;$('join').disabled=true;const n=++session;try{msg('roomStatus','Connecting to Webilang video…');await loadSdk();await Promise.race([customElements.whenDefined('rtk-meeting'),new Promise((_,reject)=>setTimeout(()=>reject(Error('Meeting UI load timed out')),20000))]);if(n!==session)return;const client=await window.RealtimeKitClient.init({authToken:token});if(n!==session){await client.leave?.();return;}api=client;element=document.createElement('rtk-meeting');element.showSetupScreen=false;element.meeting=api;element.addEventListener('rtkStatesUpdate',event=>{const state=event.detail?.meeting;if(state==='joined'){msg('roomStatus','Connected · classroom live');updateShare();}else if(state==='waiting')msg('roomStatus','Waiting for host admission…');else if(state==='ended'){msg('roomStatus','Meeting ended. Leave to return to the start page.');}});$('video').replaceChildren(element);mountGallery();$('video').classList.remove('hidden');$('joinArea').classList.add('hidden');poll=setInterval(updateShare,600);updateShare();msg('roomStatus','Joining the classroom. Allow microphone and camera permissions if prompted.');
  }catch(e){if(n===session){try{await api?.leave?.();}catch(_){}clearGallery();api=null;element=null;$('video').replaceChildren();$('video').classList.add('hidden');$('joinArea').classList.remove('hidden');msg('roomStatus',String(e.message||e),true);$('join').disabled=false;}}finally{busy=false;}};
 function mountGallery(){
+ connectGalleryEvents();
  gallery=document.createElement('div');gallery.className='classroom-gallery';
  const top=document.createElement('div');top.className='gallery-top';top.innerHTML='<strong>Classroom gallery</strong><span id="galleryCount">Connecting…</span>';
  screenGrid=document.createElement('div');screenGrid.className='screen-grid hidden';
  camGrid=document.createElement('div');camGrid.className='camera-grid';
  gallery.append(top,screenGrid,camGrid);$('video').append(gallery);nativeMode=false;$('video').classList.add('custom-mode');$('nativeView').textContent='Meeting controls / chat';
 }
+function connectGalleryEvents(){
+ const on=(emitter,event,fn)=>{if(typeof emitter?.on!=='function')return;emitter.on(event,fn);galleryListeners.push(()=>{try{if(typeof emitter.off==='function')emitter.off(event,fn);else emitter.removeListener?.(event,fn);}catch(e){}});};
+ const maps=[...new Set([api.participants?.joined,api.participants?.videoSubscribed||api.participants?.active].filter(Boolean))];
+ for(const map of maps){
+  on(map,'videoUpdate',(p,data)=>{if(!p?.id)return;const d=data||p;if(typeof d.videoEnabled==='boolean'){remoteStates.set(p.id,{enabled:d.videoEnabled,track:d.videoTrack||null});}updateShare();});
+  on(map,'participantJoined',()=>updateShare());
+  on(map,'participantLeft',()=>updateShare());
+  on(map,'screenShareUpdate',()=>updateShare());
+ }
+ on(api.self,'videoUpdate',()=>updateShare());on(api.self,'screenShareUpdate',()=>updateShare());
+}
+async function configureSmallGroup(){
+ if(gridConfigured||gridConfiguring||!api?.participants)return;
+ const participants=api.participants;gridConfiguring=true;
+ try{
+  if(typeof participants.setMaxActiveParticipantsCount==='function'&&Number(participants.maxActiveParticipantsCount||0)<6)await participants.setMaxActiveParticipantsCount(6);
+  gridConfigured=true;
+ }catch(e){gridConfigured=true;console.warn('Classroom grid sizing',e);}
+ finally{gridConfiguring=false;}
+}
 function dropTile(key){const t=tiles.get(key);if(!t)return;try{if(t.screen)t.participant.deregisterScreenshareVideoElement?.(t.video);else t.participant.deregisterVideoElement?.(t.video);}catch(e){}t.video.srcObject=null;t.node.remove();tiles.delete(key);}
-function bindTile(participant,local,screen){
+function bindTile(participant,local,screen,joinedPeer=participant,subscribed=true){
  const key=(local?'self':String(participant.id))+(screen?':screen':':camera');
  let t=tiles.get(key);if(t&&t.participant!==participant){dropTile(key);t=null;}
  if(!t){
@@ -70,41 +92,50 @@ function bindTile(participant,local,screen){
   const label=document.createElement('div');label.className='tile-label';
   node.append(video,placeholder,label);(screen?screenGrid:camGrid).append(node);t={participant,screen,node,video,placeholder,label,registered:false,track:null};tiles.set(key,t);
  }
- const track=screen?participant.screenShareTracks?.video:participant.videoTrack;
- const enabled=screen?participant.screenShareEnabled===true:participant.videoEnabled===true;
+ const state=!local&&!screen?remoteStates.get(participant.id):null;
+ const track=screen?(participant.screenShareTracks?.video||joinedPeer.screenShareTracks?.video):(participant.videoTrack||state?.track||joinedPeer.videoTrack);
+ const enabled=screen?(participant.screenShareEnabled===true||joinedPeer.screenShareEnabled===true):(state?.enabled??participant.videoEnabled??joinedPeer.videoEnabled);
+ const explicitOff=state?.enabled===false||local&&enabled===false;
  const name=local?'You':String(participant.name||'Participant').slice(0,60);
  t.label.textContent=name+(screen?' · shared screen':'')+(!screen&&participant.audioEnabled!==true?' · mic off':'');
- const live=enabled&&track?.readyState==='live';
+ const liveTrack=track?.readyState==='live'&&track.muted!==true&&track.enabled!==false;
+ const live=!explicitOff&&subscribed&&liveTrack&&(enabled!==false||!local);
  if(!t.registered){try{if(screen&&typeof participant.registerScreenshareVideoElement==='function'){participant.registerScreenshareVideoElement(t.video);t.registered=true;}else if(!screen&&typeof participant.registerVideoElement==='function'){if(local)participant.registerVideoElement(t.video,true);else participant.registerVideoElement(t.video);t.registered=true;}}catch(e){}}
  if(live&&(t.track!==track||!t.video.srcObject?.getVideoTracks?.().length)){try{if(!t.video.srcObject?.getVideoTracks?.().includes(track))t.video.srcObject=new MediaStream([track]);t.track=track;t.video.play().catch(()=>{});}catch(e){}}
- if(!live&&!t.registered&&t.video.srcObject){t.video.srcObject=null;t.track=null;}
+ if((explicitOff||!subscribed||!liveTrack)&&!t.registered&&t.video.srcObject){t.video.srcObject=null;t.track=null;}
  t.video.style.visibility=live?'visible':'hidden';
  t.placeholder.classList.toggle('hidden',live);
- t.placeholder.textContent=enabled?(screen?'Waiting for screen track…':'Waiting for camera track…'):(screen?'Screen sharing off':'Camera off');
+ t.placeholder.textContent=explicitOff?(screen?'Screen sharing off':'Camera off'):!subscribed?'Waiting for video subscription…':enabled===false&&!liveTrack?'Camera off / no video received':(screen?'Waiting for screen track…':'Waiting for camera track…');
+ t.node.title=(local?'Local':subscribed?'Subscribed':'Not subscribed')+' · Camera state: '+String(enabled)+' · Track: '+(track?.readyState||'none')+' · Muted: '+String(track?.muted??'unknown');
  return key;
 }
 function refreshGallery(){
  if(!api?.self||!gallery)return;
  const self=api.self,peers=(api.participants?.joined?.toArray?.()||[]).filter(p=>p&&p.id!==self.id),wanted=new Set();
- const participants=[self,...peers];for(const p of participants){const local=p===self;wanted.add(bindTile(p,local,false));if(p.screenShareEnabled===true)wanted.add(bindTile(p,local,true));}
- for(const key of tiles.keys())if(!wanted.has(key))dropTile(key);
- const screens=participants.filter(p=>p.screenShareEnabled===true).length;screenGrid.classList.toggle('hidden',!screens);gallery.classList.toggle('has-screen',!!screens);
+ const subMap=api.participants?.videoSubscribed||api.participants?.active;
+ const subscribedPeers=subMap?.toArray?.()||[];const subs=new Map(subscribedPeers.map(p=>[p.id,p]));const participants=[self,...peers];
+ const activeIds=new Set(peers.map(p=>p.id));for(const id of remoteStates.keys())if(!activeIds.has(id))remoteStates.delete(id);
+ let screens=0;wanted.add(bindTile(self,true,false));if(self.screenShareEnabled===true){wanted.add(bindTile(self,true,true));screens++;}
+ for(const p of peers){const received=subs.get(p.id),subscribed=!subMap||!!received,source=received||p;wanted.add(bindTile(source,false,false,p,subscribed));if(source.screenShareEnabled===true||p.screenShareEnabled===true){wanted.add(bindTile(source,false,true,p,subscribed));screens++;}}
+ for(const key of tiles.keys())if(!wanted.has(key))dropTile(key);screenGrid.classList.toggle('hidden',!screens);gallery.classList.toggle('has-screen',!!screens);
  $('galleryCount').textContent=participants.length+' participant'+(participants.length===1?'':'s');
- $('mediaDiagnostic').textContent='Participants: '+participants.length+' · Your camera: '+(self.videoEnabled?'on':'off')+' · Video track: '+(self.videoTrack?.readyState||'none')+' · Mic: '+(self.audioEnabled?'on':'off')+' · Screen shares: '+screens;
+ $('mediaDiagnostic').textContent='Participants: '+participants.length+' · Your camera: '+(self.videoEnabled?'on':'off')+' · Video track: '+(self.videoTrack?.readyState||'none')+' · Mic: '+(self.audioEnabled?'on':'off')+' · Screen shares: '+screens+' · Remote video subscriptions: '+(subMap?subscribedPeers.length: 'unknown')+(peers.length?' / '+peers.length+' · '+peers.map(p=>{const a=subs.get(p.id)||p;return String(p.name||'Participant').slice(0,28)+': '+String(remoteStates.get(p.id)?.enabled??a.videoEnabled)+' / '+(a.videoTrack?.readyState||'no track');}).join(' | '):'');
 }
 function updateShare(){const self=api?.self;const joined=self?.roomState==='joined';$('shareScreen').disabled=!joined||mediaBusy||typeof self?.enableScreenShare!=='function'||self?.screenShareEnabled===true;$('stopShare').disabled=!joined||mediaBusy||typeof self?.disableScreenShare!=='function'||self?.screenShareEnabled!==true;
  $('micToggle').disabled=!joined||mediaBusy;$('camToggle').disabled=!joined||mediaBusy;$('camRestart').disabled=!joined||mediaBusy;$('nativeView').disabled=!api||!gallery;
  $('micToggle').textContent=self?.audioEnabled===true?'Mute mic':'Unmute mic';$('camToggle').textContent=self?.videoEnabled===true?'Turn camera off':'Turn camera on';
  $('micToggle').classList.toggle('off',self?.audioEnabled!==true);$('camToggle').classList.toggle('off',self?.videoEnabled!==true);
- if(joined)refreshGallery();
+ $('refreshMedia').disabled=!joined||mediaBusy;
+ if(joined){void configureSmallGroup();refreshGallery();}
 }
 async function mediaAction(action){if(mediaBusy||!api?.self)return;mediaBusy=true;updateShare();try{await action(api.self);}catch(e){msg('roomStatus',String(e.message||e)+'. Check camera/microphone permissions and settings.',true);}finally{mediaBusy=false;updateShare();}}
 $('micToggle').onclick=()=>mediaAction(self=>self.audioEnabled?self.disableAudio():self.enableAudio());
 $('camToggle').onclick=()=>mediaAction(self=>self.videoEnabled?self.disableVideo():self.enableVideo());
 $('camRestart').onclick=()=>mediaAction(async self=>{if(self.videoEnabled)await self.disableVideo();await self.enableVideo();msg('roomStatus',self.videoTrack?.readyState==='live'?'Camera restarted.':'Camera requested; check video diagnostics.');});
 $('nativeView').onclick=()=>{nativeMode=!nativeMode;$('video').classList.toggle('custom-mode',!nativeMode);gallery?.classList.toggle('hidden',nativeMode);$('nativeView').textContent=nativeMode?'Return to classroom gallery':'Meeting controls / chat';};
-function clearGallery(){for(const key of tiles.keys())dropTile(key);gallery=null;camGrid=null;screenGrid=null;nativeMode=false;$('video').classList.remove('custom-mode');$('mediaDiagnostic').textContent='Video diagnostics will appear after joining.';}
+$('refreshMedia').onclick=async()=>{if(!api?.self||mediaBusy)return;for(const key of tiles.keys())if(!key.startsWith('self:'))dropTile(key);gridConfigured=false;await configureSmallGroup();refreshGallery();msg('roomStatus','Remote video refreshed. Check subscription and track status.');};
+function clearGallery(){for(const off of galleryListeners)off();galleryListeners=[];remoteStates.clear();gridConfigured=false;gridConfiguring=false;for(const key of tiles.keys())dropTile(key);gallery=null;camGrid=null;screenGrid=null;nativeMode=false;$('video').classList.remove('custom-mode');$('mediaDiagnostic').textContent='Video diagnostics will appear after joining.';}
 $('shareScreen').onclick=async()=>{try{await api.self.enableScreenShare();msg('roomStatus','Screen-sharing request completed.');}catch(e){msg('roomStatus','Screen sharing unavailable: '+String(e.message||e),true);}updateShare();};
 $('stopShare').onclick=async()=>{try{await api.self.disableScreenShare();msg('roomStatus','Screen sharing stopped.');}catch(e){msg('roomStatus',String(e.message||e),true);}updateShare();};
-$('leave').onclick=async()=>{++session;clearInterval(poll);$('leave').disabled=true;try{if(api?.self?.screenShareEnabled)await api.self.disableScreenShare();}catch(e){}try{await api?.leave?.();}catch(e){}clearGallery();api=null;token='';element=null;$('video').replaceChildren();$('video').classList.add('hidden');$('room').classList.add('hidden');$('setup').classList.remove('hidden');$('leave').disabled=false;for(const id of ['shareScreen','stopShare','micToggle','camToggle','camRestart','nativeView'])$(id).disabled=true;msg('setupStatus','You left the classroom. Other participants may still be connected.');};
+$('leave').onclick=async()=>{++session;clearInterval(poll);$('leave').disabled=true;try{if(api?.self?.screenShareEnabled)await api.self.disableScreenShare();}catch(e){}try{await api?.leave?.();}catch(e){}clearGallery();api=null;token='';element=null;$('video').replaceChildren();$('video').classList.add('hidden');$('room').classList.add('hidden');$('setup').classList.remove('hidden');$('leave').disabled=false;for(const id of ['shareScreen','stopShare','micToggle','camToggle','camRestart','nativeView','refreshMedia'])$(id).disabled=true;msg('setupStatus','You left the classroom. Other participants may still be connected.');};
 </script></body></html>
