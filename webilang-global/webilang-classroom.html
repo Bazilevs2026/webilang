@@ -16,7 +16,7 @@ const $=id=>document.getElementById(id),qs=new URLSearchParams(location.search);
 const invite=qs.get('invite')||'',guest=!!invite;
 let api=null,element=null,session=0,token='',busy=false,roomInvite='',topic='English conversation',poll=0;
 let authClient=null,teacherReady=false,checkingTeacher=false;
-let directAudio=false,audioSwitching=false,lastAudioRefresh=0;const audioPlayers=new Map();let audioMessage='';
+let audioSwitching=false,lastAudioRefresh=0;let audioMessage='';
 let roomHostId='',roomResume='',savedRoom=null;const ROOM_KEY='webilang.classroom.last.v2';
 try{const x=JSON.parse(localStorage.getItem(ROOM_KEY)||'null');if(x&&typeof x.resume==='string'&&typeof x.invite==='string'&&Date.now()-x.savedAt<86400000)savedRoom=x;}catch(e){}
 let gallery=null,camGrid=null,screenGrid=null,nativeMode=false,mediaBusy=false;
@@ -75,7 +75,7 @@ $('roomForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('
  msg('roomStatus',guest?'Ready to join.':'Classroom created. Copy your student invitation, then join the video classroom.');
  }catch(e){if(n===session)msg('setupStatus',String(e.message||e),true);}finally{busy=false;$('prepare').disabled=guest?!validInvite(invite):!teacherReady;}};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('inviteUrl').value);msg('roomStatus','Student invitation copied.');}catch(e){$('inviteUrl').focus();$('inviteUrl').select();msg('roomStatus','Select and copy the invitation manually.');}};
-$('join').onclick=async()=>{if(api||busy)return;busy=true;$('join').disabled=true;const n=++session;try{msg('roomStatus','Connecting to Webilang video…');await loadSdk();await Promise.race([customElements.whenDefined('rtk-meeting'),new Promise((_,reject)=>setTimeout(()=>reject(Error('Meeting UI load timed out')),20000))]);if(n!==session)return;const client=await window.RealtimeKitClient.init({authToken:token});if(n!==session){await client.leave?.();return;}api=client;element=document.createElement('rtk-meeting');element.showSetupScreen=false;element.leaveOnUnmount=false;element.meeting=api;element.addEventListener('rtkStatesUpdate',event=>{const state=event.detail?.meeting;if(state==='joined'){msg('roomStatus','Connected · classroom live');updateShare();}else if(state==='waiting')msg('roomStatus','Waiting for host admission…');else if(state==='ended'){msg('roomStatus','Meeting ended. Leave to return to the start page.');}});$('video').replaceChildren(element);mountGallery();$('video').classList.remove('hidden');$('classroomWorkspace').classList.remove('hidden');$('joinArea').classList.add('hidden');poll=setInterval(updateShare,600);updateShare();msg('roomStatus','Joining the classroom. Allow microphone and camera permissions if prompted.');
+$('join').onclick=async()=>{if(api||busy)return;busy=true;$('join').disabled=true;const n=++session;try{msg('roomStatus','Connecting to Webilang video…');await loadSdk();await Promise.race([customElements.whenDefined('rtk-meeting'),new Promise((_,reject)=>setTimeout(()=>reject(Error('Meeting UI load timed out')),20000))]);if(n!==session)return;const client=await window.RealtimeKitClient.init({authToken:token,defaults:{audio:true,video:true,viewMode:'PAGINATED'}});if(n!==session){await client.leave?.();return;}api=client;element=document.createElement('rtk-meeting');element.showSetupScreen=false;element.leaveOnUnmount=false;element.meeting=api;element.addEventListener('rtkStatesUpdate',event=>{const state=event.detail?.meeting;if(state==='joined'){msg('roomStatus','Connected · classroom live');updateShare();}else if(state==='waiting')msg('roomStatus','Waiting for host admission…');else if(state==='ended'){msg('roomStatus','Meeting ended. Leave to return to the start page.');}});$('video').replaceChildren(element);mountGallery();$('video').classList.remove('hidden');$('classroomWorkspace').classList.remove('hidden');$('joinArea').classList.add('hidden');poll=setInterval(updateShare,600);updateShare();msg('roomStatus','Joining the classroom. Allow microphone and camera permissions if prompted.');
  }catch(e){if(n===session){try{await api?.leave?.();}catch(_){}clearGallery();api=null;element=null;$('video').replaceChildren();$('video').classList.add('hidden');$('joinArea').classList.remove('hidden');msg('roomStatus',String(e.message||e),true);$('join').disabled=false;}}finally{busy=false;}};
 
 function chatStatus(text,error=false){$('chatStatus').textContent=text;$('chatStatus').classList.toggle('error',error);}
@@ -272,7 +272,7 @@ function bindTile(participant,local,screen,joinedPeer=participant,subscribed=tru
  if(!allowed){
   if(t.mode!=='none'||t.video.srcObject)detachTile(t);
   t.lastTime=-1;t.lastFrameAt=0;t.video.style.visibility='hidden';t.placeholder.classList.remove('hidden');
-  t.placeholder.textContent=!enabled?(screen?'Screen sharing off':'Camera off'):'Waiting for video subscription…';
+  t.placeholder.textContent=!enabled?(screen?'Screen sharing off':local?'Camera off':'Camera unavailable · waiting for incoming video'):'Waiting for video subscription…';
   t.node.title=name+' · '+t.placeholder.textContent;return key;
  }
  if(t.mode==='none'){
@@ -321,7 +321,7 @@ function refreshGallery(){
  $('mediaDiagnostic').textContent='Participants: '+participants.length+' · Your camera: '+(self.videoEnabled?'on':'off')+' · Video track: '+(self.videoTrack?.readyState||'none')+' · Mic: '+(self.audioEnabled?'on':'off')+' · Screen shares: '+screens+' · Remote video subscriptions: '+(subMap?subscribedPeers.length: 'unknown')+(peers.length?' / '+peers.length+' · '+peers.map(p=>{const a=subs.get(p.id)||p;return String(p.name||'Participant').slice(0,28)+': '+String(p.videoEnabled===true||a.videoEnabled===true)+' / '+(a.videoTrack?.readyState||p.videoTrack?.readyState||'no track')+' / '+(tiles.get(String(p.id)+':camera')?.video.videoWidth||0)+'px / '+(tiles.get(String(p.id)+':camera')?.mode||'none');}).join(' | '):'');
 }
 function updateShare(){const self=api?.self;const joined=self?.roomState==='joined';updateChatControls(joined);renderShareApproval(joined);$('shareScreen').textContent=guest&&shareDecision!=='approved'?(shareDecision==='pending'?'Waiting for teacher…':'Request screen sharing'):'Share screen';$('shareScreen').disabled=!joined||mediaBusy||shareSending||typeof self?.enableScreenShare!=='function'||self?.screenShareEnabled===true||(guest&&(shareDecision==='pending'||!shareProviderAllowed()));if(joined&&guest&&shareDecision!=='approved'&&self?.screenShareEnabled)void stopUnapprovedShare();$('stopShare').disabled=!joined||mediaBusy||typeof self?.disableScreenShare!=='function'||self?.screenShareEnabled!==true;
- $('micToggle').disabled=!joined||mediaBusy;$('camToggle').disabled=!joined||mediaBusy;$('camRestart').disabled=!joined||mediaBusy;$('nativeView').disabled=!api||!gallery||directAudio;$('restoreAudio').disabled=!joined||audioSwitching;$('nativeView').classList.toggle('hidden',guest);
+ $('micToggle').disabled=!joined||mediaBusy;$('camToggle').disabled=!joined||mediaBusy;$('camRestart').disabled=!joined||mediaBusy;$('nativeView').disabled=!api||!gallery;$('restoreAudio').disabled=!joined||audioSwitching;$('nativeView').classList.toggle('hidden',guest);
  $('micToggle').textContent=self?.audioEnabled===true?'Mute mic':'Unmute mic';$('camToggle').textContent=self?.videoEnabled===true?'Turn camera off':'Turn camera on';
  $('micToggle').classList.toggle('off',self?.audioEnabled!==true);$('camToggle').classList.toggle('off',self?.videoEnabled!==true);
  $('refreshMedia').disabled=!joined||mediaBusy;
@@ -331,10 +331,10 @@ async function mediaAction(action){if(mediaBusy||!api?.self)return;mediaBusy=tru
 $('micToggle').onclick=()=>mediaAction(self=>self.audioEnabled?self.disableAudio():self.enableAudio());
 $('camToggle').onclick=()=>mediaAction(self=>self.videoEnabled?self.disableVideo():self.enableVideo());
 $('camRestart').onclick=()=>mediaAction(async self=>{if(self.videoEnabled)await self.disableVideo();await self.enableVideo();msg('roomStatus',self.videoTrack?.readyState==='live'?'Camera restarted.':'Camera requested; check video diagnostics.');});
-$('nativeView').onclick=()=>{if(directAudio)return;nativeMode=!nativeMode;$('video').classList.toggle('custom-mode',!nativeMode);gallery?.classList.toggle('hidden',nativeMode);$('nativeView').textContent=nativeMode?'Return to classroom gallery':'Meeting controls / chat';};
+$('nativeView').onclick=()=>{nativeMode=!nativeMode;$('video').classList.toggle('custom-mode',!nativeMode);gallery?.classList.toggle('hidden',nativeMode);$('nativeView').textContent=nativeMode?'Return to classroom gallery':'Meeting controls / chat';};
 $('refreshMedia').onclick=async()=>{if(!api?.self||mediaBusy)return;for(const key of tiles.keys())if(!key.startsWith('self:'))dropTile(key);gridConfigured=false;await configureSmallGroup();refreshGallery();msg('roomStatus','Remote video refreshed. Check subscription and track status.');};
-// The standard meeting UI supplies audio until screen sharing starts. Then use
-// independent, stable remote audio elements and remove the native UI without leaving.
+// Keep the meeting UI mounted for the entire call. Its audio component owns playback.
+// Never detach, remount, or leave the session when a presentation starts or stops.
 function remoteAudioTracks(){
  const tracks=new Map(),peers=sharePeers(),subs=api?.participants?.audioSubscribed?.toArray?.()||[],byId=new Map(subs.map(p=>[p.id,p]));
  for(const p of peers){const a=byId.get(p.id)||p;
@@ -344,39 +344,28 @@ function remoteAudioTracks(){
   if(screen&&(p.screenShareEnabled===true||a.screenShareEnabled===true)&&screen!==mic)tracks.set(p.id+':screen',screen);
  }return tracks;
 }
-function clearClassroomAudio(){for(const a of audioPlayers.values()){a.el.pause();a.el.srcObject=null;a.el.remove();}audioPlayers.clear();directAudio=false;audioSwitching=false;lastAudioRefresh=0;audioMessage='';$('audioDiagnostic').textContent='Audio: waiting for connection';}
-function syncIndependentAudio(force=false){
- if(!directAudio||!api?.self||api.self.roomState!=='joined')return;
- const tracks=remoteAudioTracks();for(const [id,p] of audioPlayers){if(!tracks.has(id)){p.el.pause();p.el.srcObject=null;p.el.remove();audioPlayers.delete(id);}}
- for(const [id,track] of tracks){
-  let player=audioPlayers.get(id);if(!player){const el=document.createElement('audio');el.autoplay=true;el.playsInline=true;el.style.cssText='position:fixed;left:-100px;bottom:0;width:1px;height:1px;';document.body.append(el);player={el,track:null,lastPlay:0,error:''};audioPlayers.set(id,player);}
-  if(player.track!==track||force||!player.el.srcObject){try{player.el.srcObject=new MediaStream([track]);player.track=track;player.error='';}catch(e){player.error=String(e.message||e);}}
-  const now=Date.now();if((force||player.el.paused)&&now-player.lastPlay>1000){player.lastPlay=now;player.el.play().then(()=>{player.error='';}).catch(e=>{player.error=String(e.message||e);});}
- }
- const active=[...audioPlayers.values()].filter(p=>!p.el.paused&&p.track?.muted!==true).length;
- const errors=[...audioPlayers.values()].filter(p=>p.error).length;
- $('audioDiagnostic').textContent='Audio: independent playback · '+active+'/'+tracks.size+' incoming tracks playing'+(errors?' · Click Restore sound to unlock playback':'')+(audioMessage?' · '+audioMessage:'');
-}
-function switchIndependentAudio(){
- if(directAudio||audioSwitching||!api?.self||api.self.roomState!=='joined')return;
- audioSwitching=true;
- try{
-  // Documented leaveOnUnmount=false prevents the UI component from ending the call.
-  if(element){element.leaveOnUnmount=false;element.remove();element=null;}
-  directAudio=true;nativeMode=false;$('video').classList.add('custom-mode');gallery?.classList.remove('hidden');
-  $('nativeView').textContent='Meeting controls (rejoin to reopen)';$('nativeView').disabled=true;
-  syncIndependentAudio(true);
- }catch(e){audioMessage='Audio recovery: '+String(e.message||e);}
- finally{audioSwitching=false;}
-}
+function clearClassroomAudio(){lastAudioRefresh=0;audioMessage='';$('audioDiagnostic').textContent='Audio: waiting for connection';}
 function updateClassroomAudio(){
- const self=api?.self;if(!self)return;
- const sharing=self.screenShareEnabled===true||sharePeers().some(p=>p.screenShareEnabled===true);
- if(sharing&&!directAudio)switchIndependentAudio();
- if(directAudio){if(Date.now()-lastAudioRefresh>500){lastAudioRefresh=Date.now();syncIndependentAudio();}}
- else $('audioDiagnostic').textContent='Audio: standard meeting playback · '+remoteAudioTracks().size+' incoming tracks';
+ if(!api?.self||Date.now()-lastAudioRefresh<600)return;lastAudioRefresh=Date.now();
+ const tracks=remoteAudioTracks();
+ const live=[...tracks.values()].filter(t=>t.muted!==true).length;
+ $('audioDiagnostic').textContent='Audio: meeting playback · '+live+'/'+tracks.size+' incoming tracks available'+(audioMessage?' · '+audioMessage:'');
 }
-$('restoreAudio').onclick=()=>{if(!api?.self)return;switchIndependentAudio();for(const p of audioPlayers.values())p.lastPlay=0;syncIndependentAudio(true);};
+function findMeetingAudio(root,found=new Set()){
+ if(!root)return found;
+ for(const el of root.querySelectorAll?.('*')||[]){if(el.tagName==='AUDIO')found.add(el);if(el.shadowRoot)findMeetingAudio(el.shadowRoot,found);}
+ return found;
+}
+$('restoreAudio').onclick=async()=>{
+ if(!api?.self||!element||audioSwitching)return;
+ audioSwitching=true;updateShare();
+ try{
+  const elements=findMeetingAudio(element.shadowRoot);for(const el of findMeetingAudio(element))elements.add(el);
+  const results=await Promise.allSettled([...elements].map(el=>el.play()));
+  audioMessage=elements.size?results.some(x=>x.status==='rejected')?'Playback blocked; check browser sound permissions.':'Playback retry requested.':'Open Meeting controls and check the speaker device.';
+  if(!elements.size)msg('roomStatus','No accessible playback element. Open Meeting controls and check the speaker settings.');
+ }finally{audioSwitching=false;lastAudioRefresh=0;updateShare();}
+};
 function clearGallery(){clearClassroomAudio();disconnectChat();$('classroomWorkspace').classList.add('hidden');for(const off of galleryListeners)off();galleryListeners=[];remoteStates.clear();gridConfigured=false;gridConfiguring=false;for(const key of tiles.keys())dropTile(key);gallery=null;camGrid=null;screenGrid=null;presentationStage=null;showOwnPresentation=false;wasSharing=false;nativeMode=false;$('video').classList.remove('custom-mode');$('mediaDiagnostic').textContent='Video diagnostics will appear after joining.';}
 $('shareScreen').onclick=async()=>{if(guest&&shareDecision!=='approved'){await requestShare();return;}if(!api?.self||!shareProviderAllowed())return;const wasMicOn=api.self.audioEnabled===true;try{await api.self.enableScreenShare();if(wasMicOn&&api.self.audioEnabled!==true)await api.self.enableAudio();msg('roomStatus','Screen-sharing request completed.');}catch(e){msg('roomStatus','Screen sharing unavailable: '+String(e.message||e),true);}updateShare();};
 $('stopShare').onclick=async()=>{try{await api.self.disableScreenShare();msg('roomStatus','Screen sharing stopped.');}catch(e){msg('roomStatus',String(e.message||e),true);}updateShare();};
