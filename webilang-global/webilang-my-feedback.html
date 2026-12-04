@@ -1,14 +1,103 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>My Feedback · Webilang</title><style>*{box-sizing:border-box}body{margin:0;background:#f1f5ef;color:#203e34;font:16px/1.6 system-ui,sans-serif}main{max-width:880px;margin:auto;padding:28px 20px 60px}a{color:#315f45}h1{font-size:clamp(30px,5vw,46px);margin:16px 0 0;letter-spacing:-.04em}p{color:#536b5f}article{background:white;border:1px solid #d5e0d5;border-radius:14px;padding:22px;margin-top:16px}h2{font-size:20px;margin:0}h3{font-size:17px;margin:18px 0 4px}button{font:inherit;border:0;border-radius:8px;padding:9px 14px;background:#42654d;color:white;cursor:pointer}button:disabled{opacity:.5}.report{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}.date{font-size:13px;color:#536b5f}.secondary{background:#e5eee3;color:#31573e}</style></head><body><main><a href="/webilang-global/webilang-missions.html">← Webilang Global</a><h1>My Feedback</h1><p>Personal feedback from your teacher after your Webilang lessons.</p><p id="status" role="status">Checking your account…</p><a id="signin" hidden href="/webilang-global/">Sign in to Webilang</a><button id="refresh" disabled>Refresh feedback</button><div id="reports"></div></main><script type="module">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>My Feedback · Webilang</title><style>*{box-sizing:border-box}body{margin:0;background:#f1f5ef;color:#203e34;font:16px/1.6 system-ui,sans-serif}main{max-width:880px;margin:auto;padding:28px 20px 60px}a{color:#315f45}h1{font-size:clamp(30px,5vw,46px);margin:16px 0 0;letter-spacing:-.04em}p{color:#536b5f}article{background:white;border:1px solid #d5e0d5;border-radius:14px;padding:22px;margin-top:16px}h2{font-size:20px;margin:0}h3{font-size:17px;margin:18px 0 4px}button{font:inherit;border:0;border-radius:8px;padding:9px 14px;background:#42654d;color:white;cursor:pointer}button:disabled{opacity:.5}.report{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}.date{font-size:13px;color:#536b5f}.secondary{background:#e5eee3;color:#31573e}.correction,.practice,.stocks{background:#f7faf6;border:1px solid #d5e0d5;border-radius:12px;padding:14px;margin:12px 0}.correction label{display:flex;align-items:flex-start;gap:10px;font-weight:650}.correction input[type=checkbox]{margin:7px 0;accent-color:#42654d}.wrong{color:#a63d35;text-decoration:line-through}.better{color:#267044;font-weight:650}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}.practice textarea,.correction input[type=text],select{width:100%;font:inherit;padding:9px;border:1px solid #b9c9bd;border-radius:8px;background:white;color:#203e34}.practice textarea{min-height:84px;resize:vertical}.practice .option{display:block;width:100%;text-align:left;margin:8px 0;background:#e5eee3;color:#31573e}.practice .option.chosen{outline:2px solid #42654d}.practice .option.correct{background:#d7ebd8}.practice .option.incorrect{background:#f8e3df;color:#96392e}.stage{font-size:13px;font-weight:700;color:#42654d}.stock-entry{border-top:1px solid #d5e0d5;padding:10px 0}.small{font-size:13px}.practice [hidden]{display:none}.stock-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}.report{max-height:60vh;overflow:auto}button{font-weight:650}summary{cursor:pointer;color:#42654d;font-weight:650}</style></head><body><main><a href="/webilang-global/">← Webilang Global</a><h1>My Feedback</h1><p>Personal feedback from your teacher after your Webilang lessons.</p><p id="status" role="status">Checking your account…</p><a id="signin" hidden href="/webilang-global/">Sign in to Webilang</a><button id="refresh" disabled>Refresh feedback</button><div id="reports"></div><section id="stockPanel" hidden><h2>My Word Stock &amp; My Grammar Stock</h2><p class="small" id="stockStatus"></p><div id="stockList"></div></section></main><script type="module">
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
 import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from '/student-memory/config.js';
 const auth=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-const $=id=>document.getElementById(id);let epoch=0;
+const $=id=>document.getElementById(id);let epoch=0,currentUid='',stockEpoch=0;const norm=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase();
 function add(parent,tag,value,cls){const node=document.createElement(tag);node.textContent=value;if(cls)node.className=cls;parent.append(node);return node;}
+
+function parseReport(raw){
+ try{const x=JSON.parse(raw);if(x.version==='webilang-lesson-feedback-v2'&&typeof x.report==='string')return {report:x.report,language:x.language==='Russian'?'Russian':'English',level:x.level||'Not specified',corrections:(Array.isArray(x.corrections)?x.corrections:[]).filter(c=>['Grammar','Vocabulary'].includes(c.category)&&typeof c.original==='string'&&typeof c.correction==='string'&&c.correction.trim()).slice(0,8)};}catch{}
+ // Only recover explicitly labelled corrections from old teacher-approved reports.
+ const lines=String(raw||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),corrections=[];
+ for(let i=0;i<lines.length;i++){
+  if(!['Grammar','Vocabulary'].includes(lines[i])||i+1>=lines.length)continue;
+  const parts=lines[i+1].split(/\s*→\s*/);
+  if(parts.length===2&&parts.every(x=>x.trim()))corrections.push({category:lines[i],original:parts[0],correction:parts[1],explanation:lines[i+2]&&!['Grammar','Vocabulary','Next step','Your mistakes and corrections'].includes(lines[i+2])?lines[i+2]:''});
+ }
+ return {report:String(raw||''),language:/[А-Яа-яЁё]/.test(corrections.map(c=>c.correction).join(' '))?'Russian':'English',level:'Not specified',corrections:corrections.slice(0,8)};
+}
+function correctionTarget(c,value,language,level){
+ const kind=c.category==='Grammar'?'grammar':'words';return {kind,value:String(value).trim().slice(0,400),original:String(c.original||'').slice(0,400),corrected:String(c.correction||'').slice(0,400),rule:String(c.explanation||'').slice(0,700),language,level};
+}
+async function account(uid){const {data,error}=await auth.auth.getSession();if(error||data.session?.user.id!==uid||currentUid!==uid)throw Error('Sign in again.');return data.session.access_token;}
+async function getStock(uid){
+ const rows=[];
+ for(let i=0;i<5000;i+=500){const {data,error}=await auth.from('student_learning_entries').select('id,user_id,module,content,created_at').eq('user_id',uid).eq('kind','memory_note').order('created_at',{ascending:false}).order('id').range(i,i+499);if(error)throw error;rows.push(...(data||[]));if(!data||data.length<500)break;}
+ return rows;
+}
+const rowKind=r=>r.content?.type==='words'?'words':['grammar','grammar_pattern','grammar_patterns'].includes(r.content?.type)?'grammar':'';
+const rowValue=r=>String(rowKind(r)==='words'?r.content?.item?.word||r.content?.item?.phrase||r.content?.text||'':r.content?.item?.pattern||r.content?.item?.rule||r.content?.text||'');
+async function saveTargets(targets,uid){
+ await account(uid);const rows=await getStock(uid);if(currentUid!==uid)throw Error('Account changed.');
+ const existing=new Set(rows.filter(r=>rowKind(r)).map(r=>rowKind(r)+'|'+norm(rowValue(r))));
+ const inserts=[];
+ for(const t of targets){const key=t.kind+'|'+norm(t.value);if(!t.value||existing.has(key))continue;existing.add(key);
+ const module='Classroom '+t.language,item={source:module,original:t.original,corrected:t.corrected,rule:t.rule,language:t.language,level:t.level,...(t.kind==='words'?{word:t.value}:{pattern:t.value})};
+ inserts.push({user_id:uid,kind:'memory_note',module,content:{source:'webilang-ai-stock-v1',version:1,type:t.kind,item,text:t.value}});
+ }
+ if(inserts.length){const {error}=await auth.from('student_learning_entries').insert(inserts);if(error)throw error;}
+ return inserts.length;
+}
+async function ai(uid,body){const token=await account(uid);const res=await fetch('/api/feedback',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});const result=await res.json();if(!res.ok)throw Error(result.error||'AI practice unavailable.');return result;}
+function practice(parent,targets,uid,valid){
+ parent.replaceChildren();if(!targets.length)return;
+ const root=add(parent,'section','','practice'),head=add(root,'div','','stage'),body=add(root,'div',''),status=add(root,'p','','small');let index=0,round=0,active=true;
+ const alive=()=>active&&valid()&&currentUid===uid&&root.isConnected;
+ const close=add(root,'button','Close practice','secondary');close.onclick=()=>{active=false;parent.replaceChildren();};
+ async function start(){
+  const serial=++round;if(!alive())return;body.replaceChildren();status.textContent='Generating personal practice…';const t=targets[index];head.textContent='Target '+(index+1)+' of '+targets.length;
+  try{const data=await ai(uid,{mode:'classroom_stock',target:t.value,kind:t.kind,language:t.language,level:t.level});if(!alive()||serial!==round)return;status.textContent='';recognition(data,t);}catch(e){if(!alive()||serial!==round)return;status.textContent=e.message;const retry=add(body,'button','Retry');retry.onclick=start;}
+ }
+ function heading(stage,prompt){body.replaceChildren();add(body,'h3',stage);add(body,'p',prompt);}
+ function recognition(data,t){
+  heading('1 · Recognition',data.recognition.prompt);const msg=add(body,'p','');const next=add(body,'button','Continue to retrieval');next.disabled=true;
+  const options=data.recognition.options.map((o,i)=>{const b=add(body,'button',o,'option');b.onclick=()=>{for(const x of options){x.classList.remove('chosen','incorrect','correct');x.disabled=false;}b.classList.add('chosen',i===data.recognition.answerIndex?'correct':'incorrect');if(i===data.recognition.answerIndex){msg.textContent='Correct. '+data.recognition.explanation;next.disabled=false;for(const x of options)x.disabled=true;}else{msg.textContent='Try again.';next.disabled=true;}};return b;});
+  body.append(msg,next);next.onclick=()=>answerStage(data,t,false);
+ }
+ function answerStage(data,t,production){
+  const q=production?data.production:data.retrieval;heading(production?'3 · Production':'2 · Retrieval',q.prompt);
+  const answer=add(body,'textarea','');answer.placeholder='Type or dictate your answer';answer.setAttribute('aria-label','Your answer');
+  const controls=add(body,'div','','actions'),check=add(controls,'button','Check my answer'),hint=add(controls,'button',production?'Show model answer':'Hint','secondary'),feedback=add(body,'p','');let busy=false;
+  hint.onclick=()=>{feedback.textContent=production?'Model: '+q.model:q.hint||'Recall the target from the context.';};
+  const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(Speech){const mic=add(controls,'button','Speak','secondary');mic.onclick=()=>{if(!alive())return;const rec=new Speech();rec.lang=t.language==='Russian'?'ru-RU':'en-US';rec.interimResults=false;mic.disabled=true;rec.onresult=e=>{if(alive())answer.value=e.results[0][0].transcript;};rec.onerror=()=>{if(alive())feedback.textContent='Speech recognition unavailable; type your answer instead.';};rec.onend=()=>{mic.disabled=false;};try{rec.start();}catch(e){mic.disabled=false;feedback.textContent='Speech input unavailable.';}};}
+  const next=add(body,'button',production?(index+1<targets.length?'Next target':'Finish practice'):'Continue to production');next.disabled=true;
+  check.onclick=async()=>{if(busy||!alive()||!answer.value.trim())return;busy=true;check.disabled=true;next.disabled=true;feedback.textContent='Checking…';try{
+   const result=await ai(uid,{mode:'classroom_stock_assess',target:t.value,kind:t.kind,language:t.language,level:t.level,prompt:q.prompt,answer:answer.value});
+   if(!alive()||!body.contains(answer))return;
+   feedback.textContent=(result.status==='correct'?'Correct. ':result.status==='review'?'Review: ':'Try again: ')+result.feedback+(result.status!=='correct'&&result.model?' Model: '+result.model:'');next.disabled=false;
+  }catch(e){if(alive())feedback.textContent=e.message;}finally{busy=false;check.disabled=false;}};
+  next.onclick=()=>{if(!production)return answerStage(data,t,true);if(++index<targets.length)return start();body.replaceChildren();head.textContent='Practice complete';add(body,'p','You have completed recognition, retrieval and production for each selected target.');};
+ }
+ void start();
+}
+async function refreshStock(uid){
+ const serial=++stockEpoch,root=$('stockList');$('stockPanel').hidden=false;root.replaceChildren();$('stockStatus').textContent='Loading your saved classroom targets…';
+ try{const rows=await getStock(uid);if(serial!==stockEpoch||currentUid!==uid)return;
+ const unique=new Map();for(const r of rows.filter(r=>rowKind(r)&&/^Classroom (English|Russian)$/.test(r.module||'')&&rowValue(r))){const k=rowKind(r)+'|'+norm(rowValue(r));if(!unique.has(k))unique.set(k,r);}
+ $('stockStatus').textContent=unique.size?'Classroom targets saved in your shared Webilang stocks.':'No classroom targets saved yet.';
+ for(const kind of ['words','grammar']){const section=add(root,'div','','stocks');add(section,'h3',kind==='words'?'My Word Stock':'My Grammar Stock');const chosen=[],area=add(section,'div','');
+ for(const r of [...unique.values()].filter(r=>rowKind(r)===kind)){const item=r.content.item||{},row=add(area,'div','','stock-row stock-entry'),label=add(row,'label',''),cb=document.createElement('input');cb.type='checkbox';label.append(cb,document.createTextNode(' '+rowValue(r)));const t={kind,value:rowValue(r),language:item.language==='Russian'||r.module==='Classroom Russian'?'Russian':'English',level:item.level||'Not specified'};chosen.push({cb,t});}
+ if(!chosen.length)add(area,'p','Nothing saved in this category yet.','small');const run=add(section,'button','Practise selected'),p=add(section,'div','');run.disabled=!chosen.length;run.onclick=()=>{const selected=chosen.filter(x=>x.cb.checked).map(x=>x.t);if(!selected.length||selected.length>6){$('stockStatus').textContent='Select between 1 and 6 targets.';return;}practice(p,selected,uid,()=>serial===stockEpoch);};}
+ }catch(e){if(serial===stockEpoch&&currentUid===uid)$('stockStatus').textContent=e.message;}
+}
+function mountCorrections(card,data,uid,gen){
+ if(!data.corrections.length){add(card,'p','No selectable corrections in this report. Ask your teacher for a new report if necessary.','small');return;}
+ add(card,'h3','Practise my mistakes');add(card,'p','Choose the corrections you want to practise. Save them to your shared stocks or start immediately.','small');
+ const list=add(card,'div',''),chosen=[];
+ for(const c of data.corrections){const row=add(list,'div','','correction'),label=add(row,'label',''),cb=document.createElement('input');cb.type='checkbox';label.append(cb,document.createTextNode(c.category));add(row,'div',c.original,'wrong');add(row,'div',c.correction,'better');if(c.explanation)add(row,'p',c.explanation,'small');const target=add(row,'input','');target.type='text';target.maxLength=400;target.value=c.category==='Grammar'?(c.correction+' — '+String(c.explanation||'')).slice(0,400):c.correction.slice(0,400);target.setAttribute('aria-label','Practice target');chosen.push({cb,target,c});}
+ const actions=add(card,'div','','actions'),save=add(actions,'button','Save selected to My Stocks','secondary'),run=add(actions,'button','Practise my mistakes'),msg=add(card,'p','','small'),area=add(card,'div','');
+ const selected=()=>chosen.filter(x=>x.cb.checked&&x.target.value.trim()).map(x=>correctionTarget(x.c,x.target.value,data.language,data.level));
+ const validate=()=>{const values=selected();if(!values.length||values.length>6){msg.textContent='Choose between 1 and 6 corrections.';return [];}return values;};
+ save.onclick=async()=>{const items=validate();if(!items.length||gen!==epoch)return;save.disabled=true;try{const n=await saveTargets(items,uid);if(gen!==epoch)return;msg.textContent=n?n+' target(s) saved.':'These targets are already saved.';void refreshStock(uid);}catch(e){if(gen===epoch)msg.textContent=e.message;}finally{save.disabled=false;}};
+ run.onclick=()=>{const items=validate();if(items.length&&gen===epoch)practice(area,items,uid,()=>gen===epoch);};
+}
+
 async function load(){const gen=++epoch;$('reports').replaceChildren();$('refresh').disabled=true;$('signin').hidden=true;$('status').textContent='Checking your account…';
-try{const {data:{user},error}=await auth.auth.getUser();if(gen!==epoch)return;if(error||!user){$('signin').hidden=false;throw Error('Sign in with the account your teacher sent feedback to.');}
+try{const {data:{user},error}=await auth.auth.getUser();if(gen!==epoch)return;if(error||!user){currentUid='';$('stockPanel').hidden=true;$('signin').hidden=false;throw Error('Sign in with the account your teacher sent feedback to.');}currentUid=user.id;void refreshStock(user.id);
 const {data,error:err}=await auth.from('webilang_lesson_feedback').select('id,topic,feedback,created_at').eq('student_id',user.id).order('created_at',{ascending:false}).limit(100);if(gen!==epoch)return;if(err)throw Error('Feedback inbox is not available yet. Ask your teacher.');
 $('status').textContent=data.length?'Your private feedback':'No feedback yet. Your teacher can send feedback after a lesson.';$('refresh').disabled=false;
-for(const item of data){const card=document.createElement('article');add(card,'h2',item.topic);add(card,'p',new Date(item.created_at).toLocaleString(),'date');add(card,'div',item.feedback,'report');const copy=add(card,'button','Copy feedback','secondary');copy.onclick=async()=>{if(gen!==epoch)return;try{await navigator.clipboard.writeText(item.feedback);copy.textContent='Copied';}catch(e){copy.textContent='Select text to copy';}};$('reports').append(card);}
+for(const item of data){const card=document.createElement('article');add(card,'h2',item.topic);add(card,'p',new Date(item.created_at).toLocaleString(),'date');const parsed=parseReport(item.feedback);const details=add(card,'details','');add(details,'summary','Read feedback');add(details,'div',parsed.report,'report');const copy=add(details,'button','Copy feedback','secondary');copy.onclick=async()=>{if(gen!==epoch)return;try{await navigator.clipboard.writeText(parsed.report);copy.textContent='Copied';}catch(e){copy.textContent='Select text to copy';}};mountCorrections(card,parsed,user.id,gen);$('reports').append(card);}
 }catch(e){if(gen===epoch){$('status').textContent=e.message||String(e);$('refresh').disabled=false;}}}
-$('refresh').onclick=load;auth.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'){++epoch;$('reports').replaceChildren();$('status').textContent='Signed out.';$('signin').hidden=false;}else if(event==='SIGNED_IN')queueMicrotask(load);});load();
+$('refresh').onclick=load;auth.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'){++epoch;++stockEpoch;currentUid='';$('stockList').replaceChildren();$('stockPanel').hidden=true;$('reports').replaceChildren();$('status').textContent='Signed out.';$('signin').hidden=false;}else if(event==='SIGNED_IN')queueMicrotask(load);});load();
 </script></body></html>
