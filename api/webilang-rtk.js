@@ -82,6 +82,40 @@ function cfUrl(path) {
 }
 async function cfGet(path){const response=await fetch(cfUrl(path),{headers:{Authorization:'Bearer '+process.env.CF_RTK_API_TOKEN},signal:AbortSignal.timeout(12000)});const json=await response.json();if(!response.ok||json.success===false){const e=new Error('Cloudflare request failed (HTTP '+response.status+')');e.status=response.status;throw e;}return json.data??json.result??null;}
 function downloadLink(x){try{const u=new URL(x);return u.protocol==='https:'?u.href:null;}catch(e){return null;}}
+// A presigned GET URL can be issued before the transcript object exists.
+async function probeTranscript(url){
+  let u;try{u=new URL(url);}catch(e){return 'unavailable';}
+  if(u.protocol!=='https:'||u.username||u.password||u.port||!u.hostname.endsWith('.r2.cloudflarestorage.com'))return 'unavailable';
+  try{
+    const response=await fetch(u.href,{method:'GET',headers:{Range:'bytes=0-0'},redirect:'error',signal:AbortSignal.timeout(3500)});
+    const type=response.headers.get('content-type')||'';
+    try{await response.body?.cancel();}catch(e){}
+    if((response.status===200||response.status===206)&&!/(xml|html)/i.test(type))return 'available';
+    if(response.status===404||response.status===416)return 'pending';
+    return 'unavailable';
+  }catch(e){return 'unavailable';}
+}
+async function resolveTranscript(id,enabled){
+  const base={sessionId:id};
+  if(enabled===false)return {...base,status:'disabled'};
+  try{
+    const session=await cfGet('/sessions/'+encodeURIComponent(id));
+    if(session?.status==='LIVE')return {...base,status:'meeting_live',liveParticipants:session.live_participants};
+    if(session?.ended_at)base.endedAt=session.ended_at;
+  }catch(e){}
+  async function check(format){
+    try{
+      const t=await cfGet('/sessions/'+encodeURIComponent(id)+'/transcript?format='+format);
+      const url=downloadLink(t?.transcript_download_url);
+      if(!url)return {...base,status:'pending'};
+      const state=await probeTranscript(url);
+      return state==='available'?{...base,status:state,url,format,expiry:t?.transcript_download_url_expiry}:{...base,status:state};
+    }catch(e){return {...base,status:[404,409].includes(e.status)?'pending':'unavailable',httpStatus:e.status||null};}
+  }
+  const csv=await check('CSV');if(csv.status==='available')return csv;
+  const alternatives=await Promise.all(['JSON','SRT'].map(check));
+  return alternatives.find(x=>x.status==='available')||([csv,...alternatives].some(x=>x.status==='pending')?{...base,status:'pending'}:csv);
+}
 async function cfPost(path, body, method='POST') {
   const response = await fetch(cfUrl(path), {
     method,
@@ -156,11 +190,10 @@ module.exports = async function handler(req, res) {
       if(!Array.isArray(rows))throw Error('Unexpected recordings response');
       const recordings=rows.filter(x=>x&&typeof x.id==='string').slice(0,25).map(x=>({id:x.id,status:x.status,sessionId:x.session_id,started:x.started_time,ended:x.stopped_time,url:downloadLink(x.download_url),expiry:x.download_url_expiry}));
       const ids=[...new Set(recordings.filter(x=>x.status==='UPLOADED'&&typeof x.sessionId==='string'&&/^[0-9a-f-]{36}$/i.test(x.sessionId)).map(x=>x.sessionId))].slice(0,5);
-      const transcripts=await Promise.all(ids.map(async id=>{try{
-        const t=await cfGet('/sessions/'+encodeURIComponent(id)+'/transcript?format=CSV');
-        return {sessionId:id,url:downloadLink(t?.transcript_download_url),expiry:t?.transcript_download_url_expiry,status:t?.transcript_download_url?'available':'pending'};
-      }catch(e){return {sessionId:id,status:[404,409].includes(e.status)?'pending':'unavailable',httpStatus:e.status||null};}}));
-      return res.status(200).json({recordings,transcripts});
+      let transcriptionEnabled=null;
+      try{const meeting=await cfGet('/meetings/'+encodeURIComponent(proof.m));if(typeof meeting?.transcribe_on_end==='boolean')transcriptionEnabled=meeting.transcribe_on_end;}catch(e){}
+      const transcripts=await Promise.all(ids.map(id=>resolveTranscript(id,transcriptionEnabled)));
+      return res.status(200).json({recordings,transcripts,transcriptionEnabled});
     }
     if(body.action==='resumeClassroom'){
       const teacher=await classroomTeacher(req);
@@ -182,7 +215,7 @@ module.exports = async function handler(req, res) {
       const mode=body.action==='createClassroom'?( ['auto','manual','off'].includes(body.recordingMode)?body.recordingMode:body.recorded===true?'auto':'off'):'off';
       const recorded=mode!=='off';const transcript=recorded&&(body.transcript===true||(body.recordingMode===undefined&&body.recorded===true));
       if(recorded&&body.consent!==true)return res.status(400).json({error:'Confirm recording and transcription consent before creating a recorded room.'});
-      const meeting = await cfPost('/meetings', { title: body.action==='createClassroom'?"Webilang Classroom · "+topic:"Webilang · "+ACTIVITIES[activity], record_on_start:mode==='auto', ...(transcript?{transcribe_on_end:true}:{}) });
+      const meeting = await cfPost('/meetings', { title: body.action==='createClassroom'?"Webilang Classroom · "+topic:"Webilang · "+ACTIVITIES[activity], record_on_start:mode==='auto', ...(recorded?{transcribe_on_end:transcript}:{}) });
       if (!meeting || typeof meeting.id !== 'string') throw new Error('Cloudflare did not return a meeting ID');
       const participant = await cfPost(`/meetings/${encodeURIComponent(meeting.id)}/participants`, {
         name,
