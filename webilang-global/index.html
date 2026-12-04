@@ -45,6 +45,7 @@
 <section id="onboard" class="profile panel hide"><span class="chip">One-time setup</span><h1>Let's get to know you</h1><p class="muted">A few quick questions to personalize your learning with Kostya, AI Tutor.</p><form id="profile-form"><label for="name">What should Kostya, AI Tutor, call you?</label><input id="name" maxlength="80" placeholder="Emma" required><label for="level">Your English level</label><select id="level"><option>A1</option><option selected>A2</option><option>B1</option><option>B2</option><option>C1</option><option>Not sure</option></select><label for="goals">Your main learning goal</label><textarea id="goals" maxlength="300" placeholder="I want to speak English more confidently."></textarea><div class="about-me-field"><h2>About Me — Optional (Can Be Fictional)</h2><p class="muted small">Tell Kostya, AI Tutor, a little about yourself. You may describe your real life or invent a fictional character for English practice. You can edit or clear this later.</p><label for="about-fiction"><input id="about-fiction" type="checkbox" style="width:auto;margin-right:8px">This is a fictional learning persona</label><label for="about-interests">Hobbies and interests (optional)</label><textarea id="about-interests" maxlength="300" placeholder="Art, tennis, travelling, reading..."></textarea><label for="about-location">City or country (optional)</label><input id="about-location" maxlength="100" placeholder="Berlin, Germany (no street address)"><label for="about-age">Age or age group (optional)</label><input id="about-age" maxlength="40" placeholder="Adult, 25, teenager..."><label for="about-gender">Gender / pronouns (optional)</label><input id="about-gender" maxlength="60" placeholder="She/her, he/him, they/them..."><label for="about-more">Anything else Kostya should know? (optional)</label><textarea id="about-more" maxlength="500" placeholder="I work in IT. I prefer informal conversations."></textarea><label for="about-consent"><input id="about-consent" type="checkbox" style="width:auto;margin-right:8px">Use my About Me details to personalize Kostya conversations (optional; clear them any time).</label><p class="muted small" id="about-status" role="status"></p></div><p><button type="submit" id="save-profile">Start learning →</button></p></form><div class="notice" id="profile-status" role="status"></div></section>
 <section id="password-panel" class="profile panel hide"><h1 id="password-title">Set or change your password</h1><p class="muted">Use at least 10 characters. This password belongs to your Supabase Webilang Global account, not webilang.com/admin.</p><form id="password-form"><label for="new-password">New password</label><input id="new-password" type="password" minlength="10" autocomplete="new-password" required><label for="confirm-password">Confirm password</label><input id="confirm-password" type="password" minlength="10" autocomplete="new-password" required><p><button type="submit" id="save-password">Save password</button> <button type="button" class="secondary" id="cancel-password">Back to Dashboard</button></p></form><div id="password-status" class="notice" role="status"></div></section>
 <section id="dashboard" class="hide"><div class="hero"><span class="chip">MY LEARNING</span><h1 id="greeting">Welcome back!</h1><p id="goal-summary">Your personalized learning space</p><button id="edit-profile" class="secondary">Edit my goals</button> <button id="manage-password" class="secondary" type="button">Set / change password</button> <a id="admin-dashboard-link" class="secondary hide" href="/webilang-global/admin/" style="display:inline-block;text-decoration:none;border-radius:12px;padding:12px 20px;font-weight:750">🛡️ Admin Dashboard →</a></div>
+<section class="panel section" id="my-feedback"><div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap"><div><h2 style="margin:0 0 6px">✎ My Feedback</h2><p class="muted" style="margin:0" id="lesson-feedback-status" role="status">Checking your lesson feedback…</p><p id="lesson-feedback-latest" class="muted small" style="margin:6px 0 0" hidden></p></div><a class="mission-bridge-action" href="/webilang-global/webilang-my-feedback.html">Read my feedback →</a></div></section>
 <section class="panel section" id="mission-partners">
   <div class="mission-bridge-head"><div><h2>🎮 Missions &amp; Learning Partners</h2><p class="muted" style="margin:0">Choose a real Webilang module, find another learner and complete a speaking mission together.</p></div></div>
   <div class="mission-bridge-actions">
@@ -86,9 +87,20 @@ import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from '/student-memory/config.js';
 const $=id=>document.getElementById(id);
 const reveal=id=>['loading','login','onboard','dashboard','password-panel'].forEach(x=>$(x).classList.toggle('hide',x!==id));
 const db=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-let user=null,profile=null;
+let user=null,profile=null,feedbackLoadSequence=0;
 function safeText(v,max=250){return String(v??'').slice(0,max).trim()}
 function plainEntry(e){return safeText(e?.content?.text,650)}
+async function loadLessonFeedback(){
+ const seq=++feedbackLoadSequence,uid=user?.id,status=$('lesson-feedback-status'),latest=$('lesson-feedback-latest');
+ latest.hidden=true;latest.textContent='';status.textContent='Checking your lesson feedback…';if(!uid)return;
+ try{
+ const {data,error,count}=await db.from('webilang_lesson_feedback').select('topic,created_at',{count:'exact'}).eq('student_id',uid).order('created_at',{ascending:false}).limit(1);
+ if(seq!==feedbackLoadSequence||user?.id!==uid)return;
+ if(error)throw error;
+ status.textContent=count?count+' personal lesson feedback report'+(count===1?'':'s')+' available.':'No feedback yet. Your teacher can send feedback after a lesson.';
+ if(data?.[0]){latest.textContent='Latest: '+safeText(data[0].topic,160)+' · '+new Date(data[0].created_at).toLocaleDateString();latest.hidden=false;}
+ }catch(e){if(seq===feedbackLoadSequence&&user?.id===uid)status.textContent='Feedback could not be checked. Open My Feedback to retry.';}
+}
 async function loadDashboard(){
  reveal('dashboard');$('greeting').textContent='Hi, '+safeText(profile.display_name,80)+'! 👋';$('goal-summary').textContent=profile.goals||'Make progress with personalized English practice.';$('level-value').textContent=profile.english_level||'A2';
  const {data,error}=await db.from('student_learning_entries').select('kind,module,content,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(100);
@@ -155,7 +167,7 @@ async function refresh(){const {data:{user:current},error}=await db.auth.getUser
  const adminCheck=await db.from('webilang_admins').select('user_id').eq('user_id',checkedUserId).maybeSingle();
  if(user?.id===checkedUserId)$('admin-dashboard-link').classList.toggle('hide',!!adminCheck.error||!adminCheck.data);
  const p=await db.from('student_profiles').select('display_name,english_level,goals').eq('user_id',user.id).maybeSingle();if(p.error){reveal('onboard');$('profile-status').textContent='Unable to load profile: '+p.error.message;return;}
- profile=p.data;if(!profile?.display_name){reveal('onboard');await loadAbout();return;}await loadDashboard();await loadAssignedLessons();}
+ profile=p.data;if(!profile?.display_name){reveal('onboard');await loadAbout();return;}void loadLessonFeedback();await loadDashboard();await loadAssignedLessons();}
 // Password login; email link remains an optional fallback.
 $('login-form').addEventListener('submit',async event=>{
  event.preventDefault();const email=$('email').value.trim(),password=$('login-password').value;
@@ -217,7 +229,7 @@ $('activate-kostya').addEventListener('click',()=>{
 $('close-kostya').addEventListener('click',closeKostya);
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!kostyaPanel.classList.contains('hide'))closeKostya();});
 
-$('sign-out').onclick=async()=>{closeKostya();await db.auth.signOut();user=null;reveal('login');$('email-label').textContent='';$('sign-out').classList.add('hide');$('admin-dashboard-link').classList.add('hide');};
+$('sign-out').onclick=async()=>{++feedbackLoadSequence;$('lesson-feedback-latest').hidden=true;$('lesson-feedback-latest').textContent='';$('lesson-feedback-status').textContent='Checking your lesson feedback…';closeKostya();await db.auth.signOut();user=null;reveal('login');$('email-label').textContent='';$('sign-out').classList.add('hide');$('admin-dashboard-link').classList.add('hide');};
 db.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){queueMicrotask(()=>{user=session?.user||null;$('password-title').textContent='Choose a new password';$('password-status').textContent='';reveal('password-panel');});}else if(event==='SIGNED_IN'||event==='SIGNED_OUT'){queueMicrotask(()=>refresh());}});
 refresh().catch(e=>{reveal('login');$('login-status').textContent='Sign-in service error: '+e.message});
 </script></body></html>
