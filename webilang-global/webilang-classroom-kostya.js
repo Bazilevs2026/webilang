@@ -1,0 +1,135 @@
+/* Teacher-controlled experimental Kostya participant. No changes to the main SDK connection, recording or archives. */
+(() => {
+ 'use strict';
+ const el=id=>document.getElementById(id);
+ let bot=null,botId='',ctx=null,out=null,source=null,phase='idle',generation=0,history=[],clip=null,peerKey='',controller=null;
+ const host=()=>!guest&&teacherReady&&api?.self?.roomState==='joined';
+ const botJoined=()=>bot?.self?.roomState==='joined';
+ const peers=()=>sharePeers().filter(p=>p.id!==bot?.self?.id&&p.userId!==botId&&p.id!==botId&&p.id!==bot?.self?.userId);
+ function status(text){el('kostyaState').textContent=text;}
+ function sync(){
+  const joined=host();el('kostyaPilot').classList.toggle('hidden',!joined);
+  if(!joined){if(phase!=='idle')void remove();return;}
+  const key=peers().map(p=>p.userId||p.id).sort().join('|');
+  if(key!==peerKey){peerKey=key;el('kostyaConsent').checked=false;if(clip)finishClip(true);}
+  if(bot&&phase==='ready'&&!botJoined())status('Kostya is waiting to join or reconnect. Check meeting controls.');
+  el('kostyaInvite').disabled=phase!=='idle';
+  el('kostyaRemove').disabled=phase==='idle'||phase==='removing';
+  el('kostyaControls').classList.toggle('hidden',!bot);
+  const ready=phase==='ready'&&botJoined()&&!clip;
+  el('kostyaAsk').disabled=!ready;
+  el('kostyaListen').disabled=!ready||!el('kostyaConsent').checked||!window.MediaRecorder;
+  el('kostyaEndClip').disabled=!clip;
+  el('kostyaCancelClip').disabled=!clip;
+  el('kostyaStop').disabled=!source;
+ }
+ async function request(action,data={},binary=false,signal){
+  const token=(await authClient.auth.getSession()).data.session?.access_token;
+  if(!token)throw Error('Sign in to your teacher account again.');
+  const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,invite:roomInvite,resume:roomResume,language:el('kostyaLanguage').value,...data}),signal});
+  if(!response.ok){let d={};try{d=await response.json()}catch{}throw Error(d.error||'HTTP '+response.status);}
+  return binary?{bytes:await response.arrayBuffer(),voice:response.headers.get('X-Webilang-Voice')}:response.json();
+ }
+ async function inviteBot(){
+  if(!host()||phase!=='idle')return;
+  const g=++generation;phase='connecting';sync();status('Inviting Kostya…');
+  let client=null;
+  try{
+   const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw Error('Web Audio not available in this browser.');
+   ctx=new Audio();await ctx.resume();out=ctx.createMediaStreamDestination();
+   const token=await request('kostyaJoin');
+   if(g!==generation)return;
+   botId=token.participantId;
+   client=await window.RealtimeKitClient.init({authToken:token.authToken,defaults:{audio:false,video:false,viewMode:'MANUAL'}});
+   if(g!==generation){await client.leave();return;}
+   bot=client;sync();
+   await client.join();
+   if(g!==generation){await client.leave();return;}
+   // Publish a synthetic track only; never request a second physical microphone.
+   const track=out.stream.getAudioTracks()[0];
+   await client.self.enableAudio(track);
+   if(g!==generation){await client.leave();return;}
+   if(client.self.audioTrack?.readyState!=='live'||!client.self.audioEnabled)throw Error('The AI audio track could not be published.');
+   phase='ready';history=[];status(botJoined()?'Kostya joined. Ask him when you are ready.':'Kostya is waiting for admission.');sync();
+  }catch(e){if(g===generation){await remove();status('Could not invite Kostya: '+String(e.message||e));}else if(client)try{await client.leave()}catch{}}
+ }
+ function stopSpeaking(){const s=source;source=null;if(s){try{s.stop()}catch{}try{s.disconnect()}catch{}}if(phase==='speaking'){phase='ready';status('Kostya stopped speaking.');}sync();}
+ async function remove(){
+  if(phase==='removing')return;
+  ++generation;phase='removing';controller?.abort();controller=null;
+  if(clip)finishClip(true);stopSpeaking();
+  const client=bot,c=ctx,d=out;bot=null;ctx=null;out=null;botId='';history=[];
+  el('kostyaConsent').checked=false;el('kostyaPrompt').value='';el('kostyaAnswer').textContent='';
+  try{await client?.leave()}catch{}for(const t of d?.stream.getTracks()||[])t.stop();try{await c?.close()}catch{}
+  phase='idle';status('Kostya is not in the classroom.');sync();
+ }
+ async function ask(){
+  if(!host()||phase!=='ready'||!botJoined()||clip)return;
+  const message=el('kostyaPrompt').value.trim();if(!message){status('Type a question or capture a short clip first.');return;}
+  const g=generation,language=el('kostyaLanguage').value;phase='thinking';sync();status('Kostya is thinking…');controller=new AbortController();
+  try{
+   await ctx.resume();
+   const r=await request('kostyaReply',{message,topic,language,level:el('kostyaLevel').value,history},false,controller.signal);
+   if(g!==generation)return;
+   el('kostyaAnswer').textContent='Kostya: '+r.reply;status('Preparing voice…');
+   const audio=await request('kostyaSpeech',{text:r.reply,language},true,controller.signal);
+   if(g!==generation)return;
+   const buffer=await ctx.decodeAudioData(audio.bytes);
+   if(g!==generation)return;
+   if(!host()||!botJoined())throw Error('Kostya is no longer connected.');
+   const s=ctx.createBufferSource();s.buffer=buffer;s.connect(out);source=s;phase='speaking';
+   history.push({role:'user',content:message},{role:'assistant',content:r.reply});history=history.slice(-10);
+   s.onended=()=>{if(source===s){source=null;try{s.disconnect()}catch{}phase='ready';status('Kostya is ready for the next question.');sync();}};
+   s.start();status('Kostya is speaking · '+(audio.voice||'AI voice'));sync();
+  }catch(e){if(g===generation){phase='ready';status('Kostya: '+String(e.message||e));sync();}}
+  finally{if(g===generation)controller=null;}
+ }
+ function finishClip(cancel=false){if(!clip)return;const x=clip;x.cancelled=x.cancelled||cancel;clearTimeout(x.timer);if(x.rec.state!=='inactive')x.rec.stop();}
+ async function startClip(){
+  if(!host()||phase!=='ready'||clip||!botJoined()||!el('kostyaConsent').checked)return;
+  let c=null;
+  try{
+   const Audio=window.AudioContext||window.webkitAudioContext;c=new Audio();await c.resume();
+   if(!host()||phase!=='ready'||clip||!el('kostyaConsent').checked){await c.close();return;}
+   const d=c.createMediaStreamDestination(),nodes=[],tracks=[];
+   const local=api.self.audioTrack;if(api.self.audioEnabled&&local?.readyState==='live')tracks.push(local);
+   const allowed=new Set(peers().map(p=>p.id));
+   for(const [key,t] of remoteAudioTracks())if(key.endsWith(':mic')&&allowed.has(key.slice(0,-4))&&t.readyState==='live'&&!tracks.includes(t))tracks.push(t);
+   if(!tracks.length)throw Error('No active classroom microphones.');
+   for(const t of tracks){const n=c.createMediaStreamSource(new MediaStream([t]));n.connect(d);nodes.push(n);}
+   const rec=new MediaRecorder(d.stream),x={rec,c,d,nodes,chunks:[],cancelled:false,timer:null,g:generation,language:el('kostyaLanguage').value};
+   clip=x;el('kostyaConsent').checked=false;
+   rec.ondataavailable=e=>{if(e.data.size)x.chunks.push(e.data);};
+   rec.onerror=()=>finishClip(true);
+   rec.onstop=async()=>{
+    clearTimeout(x.timer);for(const n of x.nodes)n.disconnect();for(const t of x.d.stream.getTracks())t.stop();try{await x.c.close()}catch{}
+    if(clip===x)clip=null;
+    if(x.cancelled||x.g!==generation||!host()){if(x.g===generation){status('Clip cancelled; no audio sent.');sync();}return;}
+    phase='transcribing';sync();status('Transcribing short clip…');controller=new AbortController();
+    try{
+     const blob=new Blob(x.chunks,{type:rec.mimeType||'audio/webm'});
+     if(!blob.size||blob.size>1300000)throw Error('Empty or oversized clip.');
+     const audio=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('Could not read audio.'));reader.readAsDataURL(blob);});
+     if(x.g!==generation)return;
+     const r=await request('kostyaTranscribe',{audio,mime:blob.type,consent:true,language:x.language},false,controller.signal);
+     if(x.g!==generation)return;
+     if(!r.text)throw Error('No clear speech detected.');
+     el('kostyaPrompt').value=r.text;status('Clip transcribed. Review the text and click Ask Kostya to respond.');
+    }catch(e){if(x.g===generation)status(String(e.message||e));}
+    finally{if(x.g===generation){phase='ready';controller=null;sync();}}
+   };
+   rec.start();x.timer=setTimeout(()=>finishClip(),20000);status('Listening to classroom microphones · maximum 20 seconds');sync();
+  }catch(e){try{await c?.close()}catch{}clip=null;status(String(e.message||e));sync();}
+ }
+ el('kostyaInvite').onclick=inviteBot;
+ el('kostyaRemove').onclick=remove;
+ el('kostyaAsk').onclick=ask;
+ el('kostyaStop').onclick=stopSpeaking;
+ el('kostyaConsent').onchange=sync;
+ el('kostyaListen').onclick=startClip;
+ el('kostyaEndClip').onclick=()=>finishClip();
+ el('kostyaCancelClip').onclick=()=>finishClip(true);
+ window.addEventListener('pagehide',()=>{if(bot)void remove();});
+ window.classroomKostya={sync,remove};
+ sync();
+})();
