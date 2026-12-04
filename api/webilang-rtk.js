@@ -4,6 +4,7 @@
 // Never expose the Cloudflare API token or host code in GitHub or frontend HTML.
 const crypto = require('node:crypto');
 const classroomPedagogy=require('../lib/classroom-pedagogy.js');
+const lessonMaterials=require('../lib/classroom-materials.js');
 const approvedPedagogy=require('../avatar-lab/pedagogical-memory.json');
 
 const ACTIVITIES = Object.freeze({
@@ -261,12 +262,26 @@ module.exports = async function handler(req, res) {
           instructions+=' A deliberately supplied contextual gesture answer to your immediately preceding yes/no question is provided in the user input. Treat nod as possible yes and shake as possible no; respond to meaning in that question, not appearance. If readiness is no, wait for a later answer. If comprehension is no, re-explain. If yes, progress to practice. Do not speak as if this proves understanding.';
         }
         if(signal)instructions+=' A locally detected deliberate hand signal from the human teacher was '+signal+'. It may be ambiguous: acknowledge it only if relevant, and ask what it means rather than inferring understanding or emotions.';
-        const r=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:process.env.WEBILANG_AVATAR_MODEL||'gpt-4.1-mini',instructions,input:[{role:'user',content:'Lesson topic: '+topic},...history,{role:'user',content:message}],max_output_tokens:160,store:false}),signal:AbortSignal.timeout(25000)});
+        const materialState=lessonMaterials.normalize(body.materialState);
+        const allowMaterials=body.allowMaterials===true;
+        instructions+=' Shared learning material (curated public content, not live student answers): '+lessonMaterials.context(materialState)+'. Never claim to see a student answer, exercise state, image or video not supplied. Only use the provided navigation capability when the teacher enables it.';
+        const config={model:process.env.WEBILANG_AVATAR_MODEL||'gpt-4.1-mini',instructions,input:[{role:'user',content:'Lesson topic: '+topic},...history,{role:'user',content:message}],max_output_tokens:allowMaterials?360:160,store:false};
+        if(allowMaterials){
+          config.instructions+=' You may navigate the Jobs & Money A2 module or its four-slide presentation. Available sections and content: '+lessonMaterials.sections.map(x=>x.id+': '+x.content).join(' | ')+' | Slides: '+lessonMaterials.slides.map((x,i)=>(i+1)+': '+x.title+' — '+x.lines.join(' ')).join(' | ')+'. Use exactly one classroom_turn tool call per reply. Choose none for ordinary discussion. Change materials only when asked or when pedagogically useful during an invited lesson. For next/previous, stay in the current material. Use a short spoken reply appropriate to the resulting section or slide. No other modules, URLs, private stocks, answer submission or system actions are available.';
+          config.tools=[{type:'function',name:'classroom_turn',description:'Return a spoken reply and optionally one safe shared-material navigation action.',strict:true,parameters:{type:'object',properties:{speech:{type:'string'},action:{type:'string',enum:['none','open_module','open_section','show_presentation','next_page','previous_page','go_to_slide','close_materials']},section:{type:'string',enum:lessonMaterials.sections.map(x=>x.id)},slide:{type:'integer',enum:[1,2,3,4]}},required:['speech','action','section','slide'],additionalProperties:false}}];
+          config.tool_choice={type:'function',name:'classroom_turn'};config.parallel_tool_calls=false;
+        }
+        const r=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(config),signal:AbortSignal.timeout(25000)});
         if(!r.ok)return res.status(502).json({error:'Chaz could not generate a reply (HTTP '+r.status+').'});
-        const d=await r.json();let reply=normalizeChazIdentity(String(d.output_text||(d.output||[]).flatMap(x=>(x.content||[]).map(p=>p.text||'')).join('')).trim().slice(0,550));
+        const d=await r.json();let proposed=null,spoken='';
+        if(allowMaterials){
+          const call=(d.output||[]).find(x=>x.type==='function_call'&&x.name==='classroom_turn');
+          if(call)try{const a=JSON.parse(call.arguments);if(typeof a.speech==='string'){spoken=a.speech;if(a.action!=='none'&&lessonMaterials.apply(materialState,a))proposed={action:a.action,section:a.section,slide:a.slide};}}catch{}
+        }
+        let reply=normalizeChazIdentity(String(spoken||d.output_text||(d.output||[]).flatMap(x=>(x.content||[]).map(p=>p.text||'')).join('')).trim().slice(0,550));
         if(!reply)return res.status(502).json({error:'Chaz returned no reply.'});
         if(lesson&&!classroomPedagogy.visionHasQuestion(reply)&&!body.endingLesson)reply=reply.slice(0,510)+(language==='ru'?' Всё понятно?':' Does that make sense?');
-        return res.status(200).json({reply});
+        return res.status(200).json({reply,materialAction:proposed});
       }
       const speech=normalizeChazIdentity(String(body.text||'').trim().slice(0,550));
       if(!speech)return res.status(400).json({error:'No speech text.'});

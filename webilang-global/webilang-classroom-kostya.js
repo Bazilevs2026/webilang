@@ -120,8 +120,13 @@
   try{
    await ctx.resume();
    if(lessonActive)rememberTopic(message);
-   const r=await request('kostyaReply',{message,topic,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:Number(el('chazLessonMinutes').value),approvedRules:readApproved(),chazRules:readChazRules(),gestureAnswer:options.gestureAnswer||null},false,controller.signal);
+   const r=await request('kostyaReply',{message,topic,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:Number(el('chazLessonMinutes').value),approvedRules:readApproved(),chazRules:readChazRules(),gestureAnswer:options.gestureAnswer||null,...window.classroomMaterials?.aiContext()},false,controller.signal);
    if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
+   if(r.materialAction){
+    const changed=await window.classroomMaterials?.executeAI(r.materialAction);
+    if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
+    if(!changed)r.reply=language==='ru'?'Не удалось открыть материал. Продолжим, когда преподаватель разрешит управление.':'I couldn’t change the shared material. We can continue when the teacher enables navigation.';
+   }
    gesture='';el('chazGestureStatus').textContent='No gesture selected';
    el('kostyaAnswer').textContent='Chaz: '+r.reply;status('Chaz is thinking…');
    const audio=await request('kostyaSpeech',{text:r.reply,language},true,controller.signal);

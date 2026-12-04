@@ -1,0 +1,88 @@
+/* Classroom material synchronization using authenticated SDK chat sender identities. */
+(()=>{
+ 'use strict';
+ const M=window.WebilangLessonMaterials,el=id=>document.getElementById(id);
+ const PREFIX='[WL_LESSON_V1]';
+ let state=M.initial(),revision=0,lastTime=0,lastId='',busy=false,generation=0,peersKey='',loaded=false,applying=false,replayTimer=0,navObserver=null,followTimer=0;
+ const host=()=>!guest&&teacherReady&&api?.self?.roomState==='joined';
+ const connected=()=>api?.self?.roomState==='joined';
+ const frame=el('lessonFrame');
+ function say(t){el('lessonControlStatus').textContent=t;}
+ function updateSelect(){const select=el('lessonSection');select.replaceChildren();if(state.kind==='slides'){M.slides.forEach((s,i)=>select.append(new Option((i+1)+' · '+s.title,String(i+1))));select.value=String(state.slide+1);}else{M.sections.forEach(x=>select.append(new Option(x.title,x.id)));select.value=state.section;}}
+ function selectModuleTab(){
+  if(!loaded||state.kind!=='module')return;
+  try{
+   if(frame.contentWindow.location.origin!==location.origin||frame.contentWindow.location.pathname!=='/jobs/a2/index.html')return;
+   const doc=frame.contentDocument,tab=doc.querySelector('button[data-tab="'+state.section+'"]');
+   if(tab&&!tab.classList.contains('active')){applying=true;try{tab.click();}finally{applying=false;}}
+  }catch(e){say('Unable to open the selected module section.');}
+ }
+ function detachObserver(){navObserver?.disconnect();navObserver=null;clearTimeout(followTimer);}
+ frame.addEventListener('load',()=>{
+  loaded=false;detachObserver();
+  try{
+   if(frame.contentWindow.location.origin!==location.origin||frame.contentWindow.location.pathname!=='/jobs/a2/index.html')return;
+   loaded=true;selectModuleTab();
+   // Only the shared section is synchronized. Exercise answers remain local; no DOM text is sent.
+   const nav=frame.contentDocument.querySelector('header nav');
+   if(nav){navObserver=new MutationObserver(()=>{if(applying||state.kind!=='module')return;clearTimeout(followTimer);followTimer=setTimeout(selectModuleTab,120);});navObserver.observe(nav,{subtree:true,attributes:true,attributeFilter:['class'],childList:true});}
+  }catch(e){say('Module could not be loaded in this browser.');}
+ });
+ function render(){
+  const open=state.kind!=='closed'&&connected();
+  el('lessonStage').classList.toggle('hidden',!open);el('room').classList.toggle('material-open',open);
+  el('lessonNav').classList.toggle('hidden',!host());el('lessonStudentInfo').classList.toggle('hidden',host());
+  if(!open){if(frame.hasAttribute('src')){detachObserver();frame.removeAttribute('src');loaded=false;}return;}
+  const module=state.kind==='module';
+  el('lessonSlide').classList.toggle('hidden',module);frame.classList.toggle('hidden',!module);
+  if(module){
+   el('lessonMaterialTitle').textContent='Jobs & Money A2 · '+M.sections.find(x=>x.id===state.section).title;
+   if(!frame.hasAttribute('src'))frame.src='/jobs/a2/index.html';else selectModuleTab();
+  }else{
+   const slide=M.slides[state.slide];el('lessonMaterialTitle').textContent='Presentation · '+(state.slide+1)+' / '+M.slides.length;
+   const root=el('lessonSlide');root.replaceChildren();const small=document.createElement('small'),h=document.createElement('h2');small.textContent=slide.kicker;h.textContent=slide.title;root.append(small,h);for(const line of slide.lines){const p=document.createElement('p');p.textContent=line;root.append(p);}
+  }
+  updateSelect();const i=module?M.sections.findIndex(x=>x.id===state.section):state.slide,n=module?M.sections.length:M.slides.length;
+  el('lessonPrev').disabled=busy||i===0;el('lessonNext').disabled=busy||i===n-1;el('lessonClose').disabled=busy;el('lessonSection').disabled=busy;
+ }
+ function sync(){
+  const h=host();el('lessonControls').classList.toggle('hidden',!h);
+  el('lessonTakeover').disabled=!el('lessonAI').checked;
+  el('lessonModule').disabled=busy||!h;el('lessonPresentation').disabled=busy||!h;
+  if(!connected()){if(state.kind!=='closed')reset();return;}
+  if(h){const key=sharePeers().map(p=>p.userId||p.id).sort().join('|');if(key!==peersKey){peersKey=key;clearTimeout(replayTimer);if(state.kind!=='closed')replayTimer=setTimeout(()=>{if(host()&&!busy)void publish(state,true);},900);}}
+ }
+ async function publish(next,replay=false){
+  if(!host()||busy||!M.valid(next)||!chatConnection||!chatAllowed()||typeof chatConnection.sendTextMessage!=='function'){if(!replay)say('Connect to classroom chat before sharing materials.');return false;}
+  const g=generation,c=chatConnection;busy=true;sync();render();
+  try{
+   const packet={v:1,state:next,revision:++revision};
+   await c.sendTextMessage(PREFIX+JSON.stringify(packet));
+   if(g!==generation||c!==chatConnection||!host())return false;
+   state=M.normalize(next);render();say(state.kind==='closed'?'Sharing stopped.':'Shared with the classroom.');return true;
+  }catch(e){if(g===generation)say('Could not share materials. Try again.');return false;}
+  finally{if(g===generation){busy=false;sync();render();}}
+ }
+ function receive(m){
+  if(!m||typeof m.message!=='string'||!m.message.startsWith(PREFIX))return false;
+  // Never render control messages in chat, including malformed ones.
+  if(!guest||!connected()||!roomHostId||m.userId!==roomHostId&&!sharePeers().some(p=>identityMatches(p,roomHostId)&&identityMatches(p,m.userId)))return true;
+  try{
+   const d=JSON.parse(m.message.slice(PREFIX.length)),t=Number(m.timeMs)||new Date(m.time).getTime()||0,id=String(m.id||'');
+   if(d.v!==1||!M.valid(d.state)||!Number.isSafeInteger(d.revision)||d.revision<1||!t||t>Date.now()+60000||Date.now()-t>24*60*60*1000)return true;
+   if(t<lastTime||t===lastTime&&(d.revision<revision||d.revision===revision&&id<=lastId))return true;
+   lastTime=t;lastId=id;revision=d.revision;state=M.normalize(d.state);render();
+  }catch{}
+  return true;
+ }
+ function reset(){++generation;busy=false;state=M.initial();revision=0;lastTime=0;lastId='';peersKey='';clearTimeout(replayTimer);el('lessonAI').checked=false;detachObserver();render();say('');}
+ function manual(action){const next=M.apply(state,action);if(next)void publish(next);}
+ el('lessonModule').onclick=()=>manual({action:'open_module',section:'vocab'});
+ el('lessonPresentation').onclick=()=>manual({action:'show_presentation',slide:1});
+ el('lessonPrev').onclick=()=>manual({action:'previous_page'});el('lessonNext').onclick=()=>manual({action:'next_page'});
+ el('lessonClose').onclick=()=>manual({action:'close_materials'});
+ el('lessonSection').onchange=()=>manual(state.kind==='slides'?{action:'go_to_slide',slide:Number(el('lessonSection').value)}:{action:'open_section',section:el('lessonSection').value});
+ el('lessonAI').onchange=()=>{sync();say(el('lessonAI').checked?'Chaz can navigate shared materials.':'You control the materials.');};
+ el('lessonTakeover').onclick=()=>{el('lessonAI').checked=false;sync();say('You control the materials.');};
+ window.classroomMaterials={sync,reset,receive,aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked,materialState:{...state}}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy)return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
+})();
