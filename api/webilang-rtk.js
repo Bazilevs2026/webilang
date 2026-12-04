@@ -1,6 +1,6 @@
 // Webilang Meet & Speak pilot: Cloudflare RealtimeKit backend (Vercel Serverless Function).
 // Deliberately separate from existing Qwen, Kostya and Supabase learning endpoints.
-// Organizers use an environment-only host code. Guests join using a signed, expiring invitation.
+// Legacy Meet & Speak uses a host code. Classroom creation verifies Supabase administrator membership. Guests use signed expiring invitations.
 // Never expose the Cloudflare API token or host code in GitHub or frontend HTML.
 const crypto = require('node:crypto');
 
@@ -47,6 +47,30 @@ function safeEqual(a, b) {
   const y = Buffer.from(String(b));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
+// Same public project configuration as student-memory/config.js. No service-role key.
+// Validate bearer with Supabase Auth and query the existing admin allowlist using the user's JWT.
+const CLASSROOM_AUTH_URL = "https://molfznxvxuhuaklyfmmc.supabase.co";
+const CLASSROOM_AUTH_PUBLIC_KEY = "sb_publishable_m4NmBJBx8Lnibu69Vwd1mQ_C5iPw0bI";
+async function classroomTeacher(req) {
+  const match=String(req.headers.authorization||'').match(/^Bearer ([A-Za-z0-9._-]{20,8192})$/i);
+  if(!match)return {status:401,error:'Sign in to your Webilang teacher account first.'};
+  const headers={apikey:CLASSROOM_AUTH_PUBLIC_KEY,Authorization:'Bearer '+match[1],Accept:'application/json'};
+  try{
+    const auth=await fetch(CLASSROOM_AUTH_URL+'/auth/v1/user',{headers,signal:AbortSignal.timeout(10000)});
+    if(auth.status===401||auth.status===403)return {status:401,error:'Your Webilang session expired. Sign in again.'};
+    if(!auth.ok)return {status:503,error:'Webilang authentication is temporarily unavailable.'};
+    const user=await auth.json();
+    if(typeof user.id!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id))return {status:401,error:'Invalid Webilang session.'};
+    const url=CLASSROOM_AUTH_URL+'/rest/v1/webilang_admins?select=user_id&user_id=eq.'+encodeURIComponent(user.id)+'&limit=1';
+    const permission=await fetch(url,{headers,signal:AbortSignal.timeout(10000)});
+    if(permission.status===401)return {status:401,error:'Your Webilang session expired. Sign in again.'};
+    if(permission.status===403)return {status:403,error:'Classroom creation requires a verified Webilang administrator account.'};
+    if(!permission.ok)return {status:503,error:'Unable to verify teacher permissions. Contact the Webilang administrator.'};
+    const rows=await permission.json();
+    if(!Array.isArray(rows)||!rows.some(r=>r?.user_id===user.id))return {status:403,error:'Classroom creation requires a verified Webilang administrator account.'};
+    return {status:200,user};
+  }catch(e){return {status:503,error:'Unable to verify your Webilang teacher session. Try again.'};}
+}
 function cfUrl(path) {
   return `https://api.cloudflare.com/client/v4/accounts/${process.env.CF_RTK_ACCOUNT_ID}/realtime/kit/${process.env.CF_RTK_APP_ID}${path}`;
 }
@@ -89,10 +113,14 @@ module.exports = async function handler(req, res) {
     const raw = req.body;
     const body = typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
     const name = safeName(body.name);
-    if (body.action === 'create') {
-      if (!safeEqual(body.hostCode, getSecret())) return res.status(403).json({ error: 'Incorrect organizer access code' });
+    if (body.action === 'create' || body.action === 'createClassroom') {
+      if(body.action==='createClassroom'){
+        const teacher=await classroomTeacher(req);
+        if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
+      }else if (!safeEqual(body.hostCode, getSecret())) return res.status(403).json({ error: 'Incorrect organizer access code' });
       const activity = Object.hasOwn(ACTIVITIES, body.activity) ? body.activity : 'chat';
-      const meeting = await cfPost('/meetings', { title: `Webilang · ${ACTIVITIES[activity]}`, record_on_start: false });
+      const topic=String(body.topic||'English conversation').replace(/[<>\x00-\x1f]/g,'').trim().slice(0,120)||'English conversation';
+      const meeting = await cfPost('/meetings', { title: body.action==='createClassroom'?"Webilang Classroom · "+topic:"Webilang · "+ACTIVITIES[activity], record_on_start: false });
       if (!meeting || typeof meeting.id !== 'string') throw new Error('Cloudflare did not return a meeting ID');
       const participant = await cfPost(`/meetings/${encodeURIComponent(meeting.id)}/participants`, {
         name,
