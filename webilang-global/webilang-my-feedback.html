@@ -81,14 +81,45 @@ async function refreshStock(uid){
  if(!chosen.length)add(area,'p','Nothing saved in this category yet.','small');const run=add(section,'button','Practise selected'),p=add(section,'div','');run.disabled=!chosen.length;run.onclick=()=>{const selected=chosen.filter(x=>x.cb.checked).map(x=>x.t);if(!selected.length||selected.length>6){$('stockStatus').textContent='Select between 1 and 6 targets.';return;}practice(p,selected,uid,()=>serial===stockEpoch);};}
  }catch(e){if(serial===stockEpoch&&currentUid===uid)$('stockStatus').textContent=e.message;}
 }
+
+function quotedTargets(report){
+ const out=[],seen=new Set();
+ for(const m of String(report||'').matchAll(/(?:^|[\s(])(?:'([^'\n]{3,100})'|‘([^’\n]{3,100})’|“([^”\n]{3,100})”|"([^"\n]{3,100})")/g)){
+  const value=(m[1]||m[2]||m[3]||m[4]||'').trim().replace(/[.!?]+$/,'');if(!value||seen.has(norm(value)))continue;
+  seen.add(norm(value));out.push({category:'Vocabulary',correction:value,explanation:'Expression mentioned in your feedback. Practise using it in a complete sentence.',recommended:true});if(out.length>=4)break;
+ }
+ return out;
+}
 function mountCorrections(card,data,uid,gen){
- if(!data.corrections.length){add(card,'p','No selectable corrections in this report. Ask your teacher for a new report if necessary.','small');return;}
- add(card,'h3','Practise my mistakes');add(card,'p','Choose the corrections you want to practise. Save them to your shared stocks or start immediately.','small');
- const list=add(card,'div',''),chosen=[];
- for(const c of data.corrections){const row=add(list,'div','','correction'),label=add(row,'label',''),cb=document.createElement('input');cb.type='checkbox';label.append(cb,document.createTextNode(c.category));add(row,'div',c.original,'wrong');add(row,'div',c.correction,'better');if(c.explanation)add(row,'p',c.explanation,'small');const target=add(row,'input','');target.type='text';target.maxLength=400;target.value=c.category==='Grammar'?(c.correction+' — '+String(c.explanation||'')).slice(0,400):c.correction.slice(0,400);target.setAttribute('aria-label','Practice target');chosen.push({cb,target,c});}
- const actions=add(card,'div','','actions'),save=add(actions,'button','Save selected to My Stocks','secondary'),run=add(actions,'button','Practise my mistakes'),msg=add(card,'p','','small'),area=add(card,'div','');
- const selected=()=>chosen.filter(x=>x.cb.checked&&x.target.value.trim()).map(x=>correctionTarget(x.c,x.target.value,data.language,data.level));
- const validate=()=>{const values=selected();if(!values.length||values.length>6){msg.textContent='Choose between 1 and 6 corrections.';return [];}return values;};
+ add(card,'h3',data.corrections.length?'Practise my mistakes':'Practise my feedback');
+ add(card,'p',data.corrections.length?'Choose corrections or add your own learning targets.':'This report has no confirmed individual mistakes. You can still practise useful expressions and recommended language patterns.','small');
+ const settings=add(card,'div','','actions');
+ const lang=add(settings,'select','');lang.setAttribute('aria-label','Target language');lang.style.width='auto';for(const l of ['English','Russian'])lang.add(new Option(l,l));lang.value=data.language;
+ const level=add(settings,'select','');level.setAttribute('aria-label','Practice level');level.style.width='auto';for(const l of ['Not specified','A1','A2','B1','B2','C1','C2'])level.add(new Option(l,l));level.value=data.level||'Not specified';
+ const suggest=add(settings,'button','Suggest practice targets','secondary');
+ const list=add(card,'div',''),chosen=[],known=new Set();
+ function append(c,checked=false){
+  const key=c.category+'|'+norm(c.correction);if(!c.correction?.trim()||known.has(key)||chosen.length>=20)return false;known.add(key);
+  const row=add(list,'div','','correction'),label=add(row,'label',''),cb=document.createElement('input');cb.type='checkbox';cb.checked=checked;label.append(cb,document.createTextNode(c.category+(c.recommended?' · Practice target':'')));
+  if(!c.recommended&&c.original)add(row,'div',c.original,'wrong');add(row,'div',c.correction,'better');if(c.explanation)add(row,'p',c.explanation,'small');
+  const target=add(row,'input','');target.type='text';target.maxLength=400;target.value=!c.recommended&&c.category==='Grammar'?(c.correction+' — '+String(c.explanation||'')).slice(0,400):c.correction.slice(0,400);target.setAttribute('aria-label','Practice target');
+  chosen.push({cb,target,c});return true;
+ }
+ for(const c of data.corrections)append(c);
+ if(!data.corrections.length)for(const c of quotedTargets(data.report))append(c);
+ const manual=add(card,'div','','correction');add(manual,'strong','Add a word, expression or grammar pattern');
+ add(manual,'p','Select text in your report or type a target below.','small');
+ const field=add(manual,'input','');field.type='text';field.maxLength=400;field.placeholder='e.g. I would like to + verb';field.setAttribute('aria-label','New practice target');
+ const manualActions=add(manual,'div','','actions');
+ const word=add(manualActions,'button','Add to vocabulary','secondary'),grammar=add(manualActions,'button','Add to grammar','secondary');
+ const actions=add(card,'div','','actions'),save=add(actions,'button','Save selected to My Stocks','secondary'),run=add(actions,'button','Practise selected'),msg=add(card,'p','','small'),area=add(card,'div','');
+ const report=card.querySelector('.report');
+ function selectedText(){const sel=window.getSelection();return sel&&report?.contains(sel.anchorNode)&&report?.contains(sel.focusNode)?sel.toString().trim().slice(0,400):'';}
+ if(report){const capture=()=>{const v=selectedText();if(v)field.value=v;};report.addEventListener('mouseup',capture);report.addEventListener('keyup',capture);report.addEventListener('touchend',()=>setTimeout(capture,0));}
+ for(const [button,category] of [[word,'Vocabulary'],[grammar,'Grammar']])button.onclick=()=>{const value=field.value.trim()||selectedText();if(!value){msg.textContent='Select text or type a learning target first.';return;}if(append({category,correction:value,recommended:true},true)){field.value='';msg.textContent='Target added and selected. Save it or start practice.';}else msg.textContent='This target already exists, or the list is full.';};
+ suggest.onclick=async()=>{if(gen!==epoch||currentUid!==uid)return;if(!confirm('Use AI to suggest practice targets from this feedback? The report text will be sent to the AI service.'))return;suggest.disabled=true;msg.textContent='Finding useful learning targets…';try{const result=await ai(uid,{mode:'classroom_targets',report:data.report,language:lang.value,level:level.value});if(gen!==epoch||currentUid!==uid)return;let n=0;for(const t of result.targets||[])if(append({category:t.category,correction:t.target,explanation:t.reason,recommended:true},true))n++;msg.textContent=n?n+' recommended target(s) added. These are not claimed mistakes.':'No new targets found. Add your own below.';}catch(e){if(gen===epoch)msg.textContent=e.message;}finally{suggest.disabled=false;}};
+ const selected=()=>chosen.filter(x=>x.cb.checked&&x.target.value.trim()).map(x=>correctionTarget(x.c,x.target.value,lang.value,level.value));
+ const validate=()=>{const values=selected();if(!values.length||values.length>6){msg.textContent='Choose between 1 and 6 practice targets.';return [];}return values;};
  save.onclick=async()=>{const items=validate();if(!items.length||gen!==epoch)return;save.disabled=true;try{const n=await saveTargets(items,uid);if(gen!==epoch)return;msg.textContent=n?n+' target(s) saved.':'These targets are already saved.';void refreshStock(uid);}catch(e){if(gen===epoch)msg.textContent=e.message;}finally{save.disabled=false;}};
  run.onclick=()=>{const items=validate();if(items.length&&gen===epoch)practice(area,items,uid,()=>gen===epoch);};
 }
