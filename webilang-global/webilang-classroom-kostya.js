@@ -58,7 +58,7 @@
  async function attachAvatar(client,g){
   let candidate=null;
   try{
-   const {createChazVideo}=await import('/webilang-global/webilang-classroom-chaz-video.js');
+   const {createChazVideo}=await import('/webilang-global/webilang-classroom-chaz-video.js?v=3');
    if(g!==generation||bot!==client)return;
    candidate=await createChazVideo(()=>phase==='speaking');
    if(g!==generation||bot!==client){candidate.dispose();return;}
@@ -78,6 +78,38 @@
   try{await client?.leave()}catch{}for(const t of d?.stream.getTracks()||[])t.stop();try{await c?.close()}catch{}
   phase='idle';status('Chaz is not in the classroom.');sync();
  }
+ // WSOLA time stretching: extend speech by ~9% without lowering vocal pitch.
+ function slowSpeech(buffer,rate=.92){
+  if(rate>=1||buffer.duration<.18)return buffer;
+  const sr=buffer.sampleRate,n=buffer.length,channels=buffer.numberOfChannels;
+  const hop=Math.round(sr*.025),overlap=Math.round(sr*.015),search=Math.round(sr*.008);
+  const target=Math.round(n/rate),outBuffer=ctx.createBuffer(channels,target,sr);
+  const inputs=Array.from({length:channels},(_,i)=>buffer.getChannelData(i));
+  const outputs=Array.from({length:channels},(_,i)=>outBuffer.getChannelData(i));
+  let prev=0;
+  for(let dest=0;dest<target;dest+=hop){
+   const expected=Math.min(Math.max(0,Math.round(dest*rate)),Math.max(0,n-hop-overlap));
+   let start=expected;
+   if(dest){
+    let best=-Infinity;
+    for(let cand=Math.max(0,expected-search);cand<=Math.min(n-hop-overlap,expected+search);cand+=4){
+     let dot=0,aa=0,bb=0;
+     for(let k=0;k<overlap;k+=4){const a=outputs[0][dest+k]||0,b=inputs[0][cand+k]||0;dot+=a*b;aa+=a*a;bb+=b*b;}
+     const score=(aa>1e-8&&bb>1e-8?dot/Math.sqrt(aa*bb):0)-.02*Math.abs(cand-expected)/Math.max(1,search);
+     if(score>best){best=score;start=cand;}
+    }
+    start=Math.max(prev,start);
+   }
+   for(let c=0;c<channels;c++)for(let k=0;k<hop+overlap&&dest+k<target;k++){
+    const sample=inputs[c][start+k]||0,weight=dest&&k<overlap?k/overlap:1;
+    outputs[c][dest+k]=outputs[c][dest+k]*(1-weight)+sample*weight;
+   }
+   prev=start;
+  }
+  const fade=Math.min(Math.round(sr*.012),target);
+  for(const data of outputs)for(let k=0;k<fade;k++)data[target-1-k]*=k/fade;
+  return outBuffer;
+ }
  async function ask(){
   if(!host()||phase!=='ready'||!botJoined()||clip)return;
   const message=el('kostyaPrompt').value.trim();if(!message){status('Type a question or capture a short clip first.');return;}
@@ -92,7 +124,7 @@
    const buffer=await ctx.decodeAudioData(audio.bytes);
    if(g!==generation)return;
    if(!host()||!botJoined())throw Error('Chaz is no longer connected.');
-   const s=ctx.createBufferSource();s.buffer=buffer;s.connect(out);source=s;phase='speaking';
+   const s=ctx.createBufferSource();s.buffer=slowSpeech(buffer,.92);s.connect(out);source=s;phase='speaking';
    history.push({role:'user',content:message},{role:'assistant',content:r.reply});history=history.slice(-10);
    s.onended=()=>{if(source===s){source=null;try{s.disconnect()}catch{}phase='ready';status('Chaz is ready for the next question.'+avatarNotice);sync();}};
    s.start();status('Chaz is speaking · '+(audio.voice||'AI voice'));sync();
