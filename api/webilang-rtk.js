@@ -116,6 +116,46 @@ async function resolveTranscript(id,enabled){
   const alternatives=await Promise.all(['JSON','SRT'].map(check));
   return alternatives.find(x=>x.status==='available')||([csv,...alternatives].some(x=>x.status==='pending')?{...base,status:'pending'}:csv);
 }
+// Parse Cloudflare's CSV without altering the recognized speech.
+// Current export: timestamp, participant identifiers (3), display name, utterance.
+function cleanTranscriptCsv(input){
+ const rows=[];let row=[],field='',quoted=false;
+ const source=input.replace(/^\uFEFF/,'');
+ for(let i=0;i<source.length;i++){
+  const c=source[i];
+  if(quoted){if(c==='"'){if(source[i+1]==='"'){field+='"';i++;}else quoted=false;}else field+=c;}
+  else if(c==='"'&&field==='')quoted=true;
+  else if(c===','){row.push(field);field='';}
+  else if(c==='\r'||c==='\n'){if(c==='\r'&&source[i+1]==='\n')i++;row.push(field);if(row.some(x=>x.trim()))rows.push(row);row=[];field='';}
+  else field+=c;
+ }
+ if(quoted)throw Error('Incomplete transcript file');
+ if(field||row.length){row.push(field);if(row.some(x=>x.trim()))rows.push(row);}
+ const first=rows[0]||[],names=first.map(x=>x.trim().toLowerCase().replace(/[\s_-]/g,''));
+ const ni=names.findIndex(x=>['displayname','participantname','speakername','speaker','name'].includes(x));
+ const ti=names.findIndex(x=>['text','transcript','transcription','utterance','message'].includes(x));
+ const header=ni>=0&&ti>=0;
+ const lines=[];
+ for(const r of rows.slice(header?1:0)){
+  if(!header&&(r.length!==6||!Number.isFinite(Number(r[0]))))throw Error('Unexpected transcript format');
+  if(header&&r.length<=Math.max(ni,ti))throw Error('Incomplete transcript row');
+  const speech=r[header?ti:5].trim();if(!speech)continue;
+  const speaker=(r[header?ni:4]||'Speaker').trim().replace(/[\r\n]/g,' ').slice(0,120)||'Speaker';
+  lines.push({speaker,text:speech});
+ }
+ return lines;
+}
+async function readTranscriptCsv(id){
+ const t=await cfGet('/sessions/'+encodeURIComponent(id)+'/transcript?format=CSV');
+ const u=new URL(t?.transcript_download_url||'');
+ if(u.protocol!=='https:'||u.username||u.password||u.port||!u.hostname.endsWith('.r2.cloudflarestorage.com'))throw Error('Transcript link unavailable');
+ const response=await fetch(u.href,{redirect:'error',signal:AbortSignal.timeout(10000)});
+ if(!response.ok||/(xml|html)/i.test(response.headers.get('content-type')||''))throw Error('Transcript is not ready');
+ const max=2*1024*1024;let total=0;const chunks=[];const reader=response.body.getReader();
+ try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>max)throw Error('Transcript exceeds preview size');chunks.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});}
+ return cleanTranscriptCsv(Buffer.concat(chunks).toString('utf8'));
+}
+
 async function cfPost(path, body, method='POST') {
   const response = await fetch(cfUrl(path), {
     method,
@@ -180,6 +220,20 @@ module.exports = async function handler(req, res) {
         status=active?.status||'UNKNOWN';
       }
       return res.status(200).json({status});
+    }
+    if(body.action==='lessonTranscript'){
+      const teacher=await classroomTeacher(req);
+      if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
+      const proof=verifySigned(body.archive,'archive');
+      if(!proof||proof.o!==teacher.user.id)return res.status(403).json({error:'This lesson belongs to another teacher or its access period expired.'});
+      const id=body.sessionId;
+      if(typeof id!=='string'||! /^[0-9a-f-]{36}$/i.test(id))return res.status(400).json({error:'Invalid lesson session.'});
+      const rows=await cfGet('/recordings?meeting_id='+encodeURIComponent(proof.m)+'&per_page=25');
+      if(!Array.isArray(rows)||!rows.some(x=>x.session_id===id&&x.status==='UPLOADED'))return res.status(403).json({error:'Transcript does not belong to this lesson.'});
+      try{
+        const turns=await readTranscriptCsv(id);
+        return res.status(200).json({turns});
+      }catch(e){return res.status(409).json({error:'Readable transcript is not available yet. Check again or use the original file.'});}
     }
     if(body.action==='lessonArchive'){
       const teacher=await classroomTeacher(req);
