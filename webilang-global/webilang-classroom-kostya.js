@@ -3,6 +3,8 @@
  'use strict';
  const el=id=>document.getElementById(id);
  let bot=null,botId='',ctx=null,out=null,source=null,phase='idle',generation=0,history=[],clip=null,peerKey='',controller=null,avatar=null,avatarNotice='',voiceOn=false,voiceEpoch=0,voiceTimer=0,voiceStarting=false,gesture='',gestureBusy=false,gestureEpoch=0;
+ let lessonActive=false,activeTopic='',pendingQuestion='',questionAt=0,awaitingSpeech=false,headDetector=null,headPreview=null,headTimer=0,headEpoch=0,headLoading=false,headTrack=null,headBusy=false,headLastVoice=0,gestureAnswer=null,autoTurnEpoch=null,turnToken=0;
+ const pedagogy=window.WebilangClassroomPedagogy;
  const host=()=>!guest&&teacherReady&&api?.self?.roomState==='joined';
  const botJoined=()=>bot?.self?.roomState==='joined';
  const peers=()=>sharePeers().filter(p=>p.id!==bot?.self?.id&&p.userId!==botId&&p.id!==botId&&p.id!==bot?.self?.userId);
@@ -11,13 +13,13 @@
   const joined=host();el('kostyaPilot').classList.toggle('hidden',!joined);
   if(!joined){if(phase!=='idle')void remove();return;}
   const key=peers().map(p=>p.userId||p.id).sort().join('|');
-  if(key!==peerKey){peerKey=key;el('kostyaConsent').checked=false;el('chazVoiceConsent').checked=false;stopVoice('Participants changed · obtain agreement again.');if(clip)finishClip(true);}
+  if(key!==peerKey){peerKey=key;clearQuestion();stopHead();el('chazAutoHead').checked=false;el('kostyaConsent').checked=false;el('chazVoiceConsent').checked=false;stopVoice('Participants changed · obtain agreement again.');if(clip)finishClip(true);}
   if(bot&&phase==='ready'&&!botJoined())status('Chaz is waiting to join or reconnect. Check meeting controls.');
   el('kostyaInvite').disabled=phase!=='idle';
   el('kostyaRemove').disabled=phase==='idle'||phase==='removing';
   el('kostyaControls').classList.toggle('hidden',!bot);
   const ready=phase==='ready'&&botJoined()&&!clip;
-  el('kostyaAsk').disabled=!ready;
+  el('kostyaAsk').disabled=!ready;el('chazLessonStart').disabled=phase!=='ready'||!botJoined()||lessonActive||!el('chazVoiceConsent').checked;el('chazLessonEnd').disabled=!lessonActive;el('chazAutoHead').disabled=!botJoined()||!api?.self?.videoEnabled;if(el('chazAutoHead').disabled&&el('chazAutoHead').checked){el('chazAutoHead').checked=false;stopHead();}if(headTrack&&headTrack!==api?.self?.videoTrack){el('chazAutoHead').checked=false;stopHead();}
   el('kostyaListen').disabled=voiceOn||!ready||!el('kostyaConsent').checked||!window.MediaRecorder;
   el('kostyaEndClip').disabled=!clip;
   el('kostyaCancelClip').disabled=!clip;
@@ -51,7 +53,7 @@
    await client.self.enableAudio(track);
    if(g!==generation){await client.leave();return;}
    if(client.self.audioTrack?.readyState!=='live'||!client.self.audioEnabled)throw Error('The AI audio track could not be published.');
-   phase='ready';history=[];status(botJoined()?'Chaz joined. Ask him when you are ready.':'Chaz is waiting for admission.');sync();
+   phase='ready';history=[];el('chazLessonTopic').value=topic;void loadMemoryStatus();status(botJoined()?'Chaz joined. Ask him when you are ready.':'Chaz is waiting for admission.');sync();
    // Video is optional: never interrupt the working voice connection if WebGL or the model fails.
    void attachAvatar(client,g);
   }catch(e){if(g===generation){await remove();status('Could not invite Chaz: '+String(e.message||e));}else if(client)try{await client.leave()}catch{}}
@@ -69,10 +71,10 @@
    avatar=candidate;avatarNotice='';if(phase==='ready')status('Chaz joined with animated video. Ask him when you are ready.');
   }catch(e){candidate?.dispose();if(g===generation&&bot===client){avatarNotice=' · Avatar unavailable (voice remains active): '+String(e.message||e).slice(0,120);if(phase==='ready')status('Chaz joined'+avatarNotice);}}
  }
- function stopSpeaking(){const s=source;source=null;if(s){try{s.stop()}catch{}try{s.disconnect()}catch{}}if(phase==='speaking'){phase='ready';status('Chaz stopped speaking.');}stopVoice('Listening paused.');sync();}
+ function stopSpeaking(){const s=source;source=null;if(s){try{s.stop()}catch{}try{s.disconnect()}catch{}}if(phase==='speaking'){phase='ready';status('Chaz stopped speaking.');}clearQuestion();stopVoice('Listening paused.');sync();}
  async function remove(){
   if(phase==='removing')return;
-  ++generation;phase='removing';stopVoice();++gestureEpoch;gesture='';gestureBusy=false;el('chazGestureStatus').textContent='No gesture selected';el('chazVoiceConsent').checked=false;controller?.abort();controller=null;
+  ++generation;phase='removing';lessonActive=false;activeTopic='';clearQuestion();stopHead();el('chazAutoHead').checked=false;el('chazLessonStatus').textContent='No active mini-lesson';stopVoice();++gestureEpoch;gesture='';gestureBusy=false;el('chazGestureStatus').textContent='No gesture selected';el('chazVoiceConsent').checked=false;controller?.abort();controller=null;
   if(clip)finishClip(true);stopSpeaking();
   const client=bot,c=ctx,d=out,v=avatar;bot=null;ctx=null;out=null;botId='';history=[];avatar=null;avatarNotice='';v?.dispose();
   el('kostyaConsent').checked=false;el('kostyaPrompt').value='';el('kostyaAnswer').textContent='';
@@ -111,27 +113,28 @@
   for(const data of outputs)for(let k=0;k<fade;k++)data[target-1-k]*=k/fade;
   return outBuffer;
  }
- async function ask(){
+ async function ask(options={}){
   if(!host()||phase!=='ready'||!botJoined()||clip)return;
   const message=el('kostyaPrompt').value.trim();if(!message){status('Type a question or capture a short clip first.');return;}
-  const g=generation,language=el('kostyaLanguage').value;phase='thinking';sync();status('Chaz is thinking…');controller=new AbortController();
+  const g=generation,language=el('kostyaLanguage').value,turn=++turnToken;autoTurnEpoch=options.auto?voiceEpoch:null;clearQuestion();phase='thinking';sync();status('Chaz is thinking…');controller=new AbortController();
   try{
    await ctx.resume();
-   const r=await request('kostyaReply',{message,topic,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture},false,controller.signal);
-   if(g!==generation)return;
+   if(lessonActive)rememberTopic(message);
+   const r=await request('kostyaReply',{message,topic,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:Number(el('chazLessonMinutes').value),approvedRules:readApproved(),gestureAnswer:options.gestureAnswer||null},false,controller.signal);
+   if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
    gesture='';el('chazGestureStatus').textContent='No gesture selected';
    el('kostyaAnswer').textContent='Chaz: '+r.reply;status('Preparing voice…');
    const audio=await request('kostyaSpeech',{text:r.reply,language},true,controller.signal);
-   if(g!==generation)return;
+   if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
    const buffer=await ctx.decodeAudioData(audio.bytes);
-   if(g!==generation)return;
+   if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
    if(!host()||!botJoined())throw Error('Chaz is no longer connected.');
    const s=ctx.createBufferSource();s.buffer=slowSpeech(buffer,.92);s.connect(out);source=s;phase='speaking';
    history.push({role:'user',content:message},{role:'assistant',content:r.reply});history=history.slice(-10);
-   s.onended=()=>{if(source===s){source=null;try{s.disconnect()}catch{}phase='ready';status('Chaz is ready for the next question.'+avatarNotice);sync();scheduleVoice(450);}};
+   s.onended=()=>{if(source===s){source=null;try{s.disconnect()}catch{}phase='ready';autoTurnEpoch=null;armQuestion(r.reply);status('Chaz is ready for the next question.'+avatarNotice);sync();scheduleVoice(550);}};
    s.start();status('Chaz is speaking · '+(audio.voice||'AI voice'));sync();
-  }catch(e){if(g===generation){phase='ready';status('Chaz: '+String(e.message||e));sync();}}
-  finally{if(g===generation)controller=null;}
+  }catch(e){if(g===generation&&turn===turnToken){phase='ready';status('Chaz: '+String(e.message||e));sync();scheduleVoice();}}
+  finally{if(g===generation&&turn===turnToken){controller=null;if(phase==='thinking'){phase='ready';sync();scheduleVoice();}}}
  }
  function finishClip(cancel=false){if(!clip)return;const x=clip;x.cancelled=x.cancelled||cancel;clearTimeout(x.timer);if(x.rec.state!=='inactive')x.rec.stop();}
  async function startClip(auto=false){
@@ -165,25 +168,25 @@
      if(x.g!==generation||(auto&&(!voiceOn||epoch!==voiceEpoch)))return;
      if(!r.text)throw Error('No clear speech detected.');
      el('kostyaPrompt').value=r.text;status(auto?'Heard: '+r.text:'Clip transcribed. Review the text and click Ask Chaz to respond.');
-     if(auto){phase='ready';controller=null;await ask();}
+     if(auto){phase='ready';controller=null;const invited=lessonActive||awaitingSpeech||/\b(?:chaz|ch as)\b|чаз/iu.test(r.text);clearQuestion();if(invited){await ask({auto:true});}else{history.push({role:'user',content:'Classroom context (not a request): '+r.text});history=history.slice(-10);status('Chaz is listening. Say his name to invite a response.');}}
     }catch(e){if(x.g===generation)status(String(e.message||e));}
     finally{if(x.g===generation){if(phase==='transcribing'){phase='ready';controller=null;}sync();if(auto&&phase==='ready')scheduleVoice(350);}}
    };
    rec.start();x.timer=setTimeout(()=>finishClip(),20000);status('Listening to classroom microphones · maximum 20 seconds');
-   if(auto){const analyser=c.createAnalyser();analyser.fftSize=1024;for(const n of nodes)n.connect(analyser);const data=new Float32Array(analyser.fftSize);let voiced=0,last=0;el('chazVoiceStatus').textContent='Listening · speak naturally, then pause';x.vad=setInterval(()=>{if(clip!==x)return;if(!voiceOn||epoch!==voiceEpoch){finishClip(true);return;}analyser.getFloatTimeDomainData(data);let power=0;for(const v of data)power+=v*v;const rms=Math.sqrt(power/data.length);if(rms>.018){voiced+=100;last=Date.now();if(voiced>=300)x.heard=true;}else if(x.heard&&Date.now()-last>=1200)finishClip();},100);}
+   if(auto){const analyser=c.createAnalyser();analyser.fftSize=1024;for(const n of nodes)n.connect(analyser);const data=new Float32Array(analyser.fftSize);let voiced=0,last=0;el('chazVoiceStatus').textContent='Listening · speak naturally, then pause';x.vad=setInterval(()=>{if(clip!==x)return;if(!voiceOn||epoch!==voiceEpoch){finishClip(true);return;}analyser.getFloatTimeDomainData(data);let power=0;for(const v of data)power+=v*v;const rms=Math.sqrt(power/data.length);if(rms>.014){voiced+=100;last=Date.now();headLastVoice=last;if(voiced>=300)x.heard=true;}else if(x.heard&&Date.now()-last>=1200)finishClip();},100);}
    sync();
   }catch(e){try{await c?.close()}catch{}clip=null;if(auto)stopVoice(String(e.message||e));status(String(e.message||e));sync();}
  }
 
  function stopVoice(note='Listening off'){
-  voiceOn=false;++voiceEpoch;clearTimeout(voiceTimer);if(clip?.auto)finishClip(true);
+  voiceOn=false;++voiceEpoch;clearTimeout(voiceTimer);clearQuestion();if(autoTurnEpoch!==null&&phase==='thinking'){controller?.abort();++turnToken;phase='ready';autoTurnEpoch=null;}if(clip?.auto)finishClip(true);
   if(phase==='transcribing')controller?.abort();
   el('chazVoiceStatus').textContent=note;
  }
  function scheduleVoice(delay=300){
   clearTimeout(voiceTimer);
-  if(!voiceOn||!host()||!botJoined()||phase!=='ready'||clip||voiceStarting)return;
-  voiceTimer=setTimeout(async()=>{if(!voiceOn||voiceStarting||phase!=='ready'||clip)return;voiceStarting=true;try{await startClip(true);}finally{voiceStarting=false;}},delay);
+  if(!voiceOn||!host()||!botJoined()||phase!=='ready'||clip||voiceStarting||headBusy)return;
+  voiceTimer=setTimeout(async()=>{if(!voiceOn||voiceStarting||phase!=='ready'||clip||headBusy)return;voiceStarting=true;try{await startClip(true);}finally{voiceStarting=false;}},delay);
  }
  el('chazVoiceStart').onclick=()=>{if(!host()||!el('chazVoiceConsent').checked||phase!=='ready')return;voiceOn=true;++voiceEpoch;el('chazVoiceStatus').textContent='Voice conversation enabled · pause after speaking';scheduleVoice(0);sync();};
  el('chazVoiceStop').onclick=()=>{stopVoice();sync();};
@@ -212,9 +215,108 @@
   }catch(e){if(g===gestureEpoch)el('chazGestureStatus').textContent=String(e.message||e);}
   finally{model?.close();if(preview){preview.pause();preview.srcObject=null;}if(g===gestureEpoch){gestureBusy=false;sync();}}
  };
+
+ function readApproved(){
+  if(!el('chazUseApproved').checked)return [];
+  try{return pedagogy.approvedRules(JSON.parse(localStorage.getItem('webilang.pedagogy.approved.v1')||'[]'));}catch{return [];}
+ }
+ async function loadMemoryStatus(){
+  try{const r=await fetch('/avatar-lab/pedagogical-memory.json',{cache:'no-cache'});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();el('chazMemoryStatus').textContent='Shared Pedagogical Memory · '+pedagogy.approvedRules(d.records).length+' approved rules · '+readApproved().length+' browser rules';}
+  catch(e){el('chazMemoryStatus').textContent='Memory preview unavailable; server uses bundled approved rules.';}
+ }
+ function clearQuestion(){pendingQuestion='';questionAt=0;awaitingSpeech=false;}
+ function armQuestion(reply){
+  clearQuestion();if(!lessonActive&&el('chazTeachingMode').value!=='coTeacher')return;
+  awaitingSpeech=pedagogy.visionHasQuestion(reply);pendingQuestion=pedagogy.yesNoQuestion(reply);questionAt=Date.now();
+  if(pendingQuestion&&el('chazAutoHead').checked)el('chazHeadStatus').textContent='Your turn · nod or shake your head, or answer aloud.';
+  if(lessonActive)el('chazLessonStatus').textContent=awaitingSpeech?'Mini-lesson · waiting for your answer':'Mini-lesson · '+activeTopic;
+ }
+ function rememberTopic(message){
+  const found=pedagogy.visionTopicFrom(message);
+  if(found&&/(?:teach|explain|study|practise|practice|learn|switch|change|move|continue|example|talk|lesson|focus|cover|review)/i.test(message))activeTopic=found;
+  const change=String(message).match(/(?:switch|change|move)\s+(?:the\s+topic\s+)?to\s+(.+)|(?:let's|let us)\s+(?:study|learn|practise|practice|talk about)\s+(.+)/i);
+  if(change)activeTopic=(change[1]||change[2]).trim().slice(0,160);
+  if(/^(?:stop|end|finish)(?:\s+(?:the|this|our|my))?\s+(?:mini[- ]?)?lesson\b|^(?:that(?:'s| is) all|no more lesson|let's stop|let us stop)\b/i.test(message)){lessonActive=false;clearQuestion();el('chazLessonStatus').textContent='Mini-lesson ended';}
+ }
+ el('chazUseApproved').onchange=loadMemoryStatus;
+ el('chazPlan').onclick=()=>{
+  const t=el('chazLessonTopic').value.trim()||topic,p=pedagogy.visionBuildPlan(t,el('kostyaLevel').value,Number(el('chazLessonMinutes').value));
+  el('chazPlanPreview').textContent='Goal: '+p.goal+'\n'+p.stages.map(s=>s.name+' · '+s.minutes+' min — '+s.instruction).join('\n');
+ };
+ function afterCancelClip(fn){
+  if(clip){finishClip(true);const g=generation;let tries=0;const wait=()=>{if(g!==generation||!host())return;if(clip&&++tries<40){setTimeout(wait,50);return;}if(!clip&&phase==='ready')fn();};setTimeout(wait,50);}
+  else if(phase==='ready')fn();
+ }
+ el('chazLessonStart').onclick=()=>{
+  if(lessonActive||!host()||!botJoined()||!el('chazVoiceConsent').checked||phase!=='ready')return;
+  clearTimeout(voiceTimer);
+  afterCancelClip(()=>{
+   lessonActive=true;activeTopic=el('chazLessonTopic').value.trim()||topic;el('chazTeachingMode').value='coTeacher';voiceOn=true;++voiceEpoch;
+   el('chazVoiceStatus').textContent='Voice conversation enabled';
+   el('chazLessonStatus').textContent='Mini-lesson · '+activeTopic;
+   el('kostyaPrompt').value='Start an interactive mini-lesson on '+activeTopic+'. Introduce the topic briefly, ask whether the learner is ready, then wait.';
+   void ask();
+  });
+ };
+ el('chazLessonEnd').onclick=()=>{lessonActive=false;activeTopic='';stopVoice('Mini-lesson ended · listening off');clearQuestion();el('chazLessonStatus').textContent='Mini-lesson ended';if(phase==='speaking')stopSpeaking();if(phase==='thinking'){controller?.abort();++turnToken;phase='ready';}sync();};
+ function stopHead(){
+  ++headEpoch;clearInterval(headTimer);headTimer=0;headLoading=false;headBusy=false;headTrack=null;
+  try{headDetector?.close()}catch{}headDetector=null;
+  if(headPreview){headPreview.pause();headPreview.srcObject=null;headPreview=null;}
+  el('chazHeadStatus').textContent='Head recognition off';
+ }
+ function acceptHead(label){
+  if(!el('chazAutoHead').checked||!lessonActive||!voiceOn||!pendingQuestion||Date.now()-questionAt>35000||phase!=='ready'||Date.now()-headLastVoice<1100||clip?.heard||headBusy)return;
+  const q=pendingQuestion,kind=label.startsWith('Nod')?'nod':'shake',g=generation,epoch=voiceEpoch;
+  clearQuestion();clearTimeout(voiceTimer);headBusy=true;
+  afterCancelClip(()=>{
+   headBusy=false;
+   if(g!==generation||epoch!==voiceEpoch||!voiceOn||!el('chazAutoHead').checked)return;
+   el('chazHeadStatus').textContent='Detected: '+label+' · responding to the question';
+   el('kostyaPrompt').value='[Deliberate contextual gesture answer: '+(kind==='nod'?'vertical nod (possible yes)':'horizontal head shake (possible no)')+' to your question: '+q+'. Respond to the meaning, not appearance.]';
+   void ask({auto:true,gestureAnswer:{kind,question:q}});
+  });
+  setTimeout(()=>{headBusy=false;},2500);
+ }
+ async function startHead(){
+  if(headLoading||headDetector||!host()||!api.self.videoEnabled)return;
+  const epoch=++headEpoch;headLoading=true;let detector=null,preview=null;
+  try{
+   el('chazHeadStatus').textContent='Loading Kostya’s local head-motion detector…';
+   const track=api.self.videoTrack;if(track?.readyState!=='live')throw Error('Enable your camera first.');
+   const {FilesetResolver,FaceLandmarker}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+   const files=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+   detector=await FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',delegate:'CPU'},runningMode:'IMAGE',numFaces:1,minFaceDetectionConfidence:.3,minFacePresenceConfidence:.3,minTrackingConfidence:.3,outputFacialTransformationMatrixes:true,outputFaceBlendshapes:false});
+   if(epoch!==headEpoch||!el('chazAutoHead').checked||!host())return;
+   preview=document.createElement('video');preview.muted=true;preview.playsInline=true;preview.srcObject=new MediaStream([track]);await preview.play();
+   if(epoch!==headEpoch||!el('chazAutoHead').checked||!host())return;
+   headDetector=detector;headPreview=preview;headTrack=track;detector=null;preview=null;
+   const canvas=document.createElement('canvas'),c=canvas.getContext('2d',{alpha:false});if(!c)throw Error('Camera analysis canvas unavailable.');
+   let geom=[],matrix=[],lastFrame=-1,lastQuestion='',misses=0,lastDetection=0;
+   el('chazHeadStatus').textContent='Head detector ready · waits for a yes/no question';
+   headTimer=setInterval(()=>{
+    if(epoch!==headEpoch||!headDetector||!headPreview||!host()||!api.self.videoEnabled){stopHead();return;}
+    if(!pendingQuestion||phase!=='ready'||!lessonActive||!voiceOn||Date.now()-questionAt>35000||Date.now()-headLastVoice<1100||clip?.heard){geom=[];matrix=[];lastQuestion='';return;}
+    if(lastQuestion!==pendingQuestion){geom=[];matrix=[];lastQuestion=pendingQuestion;}
+    const v=headPreview;if(v.readyState<2||!v.videoWidth||!v.videoHeight||v.currentTime===lastFrame)return;lastFrame=v.currentTime;
+    try{
+     const scale=Math.min(1,640/Math.max(v.videoWidth,v.videoHeight)),w=Math.round(v.videoWidth*scale),h=Math.round(v.videoHeight*scale);
+     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}c.drawImage(v,0,0,w,h);
+     const pose=pedagogy.visionPose(headDetector.detect(canvas)),now=performance.now();
+     if(!pose){if(++misses>=3){geom=[];matrix=[];}return;}misses=0;
+     geom.push({t:now,...pose.geom});geom=geom.filter(x=>now-x.t<=3500);
+     if(pose.matrix)matrix.push({t:now,...pose.matrix});matrix=matrix.filter(x=>now-x.t<=3500);
+     const sensitivity=el('chazHeadSensitivity').value,label=pedagogy.visionHeadMotion(matrix,sensitivity)||pedagogy.visionHeadMotion(geom,sensitivity);
+     if(label&&Date.now()-lastDetection>1400){lastDetection=Date.now();geom=[];matrix=[];acceptHead(label);}
+    }catch(e){el('chazHeadStatus').textContent='Head tracking unavailable: '+String(e.message||e).slice(0,100);}
+   },180);
+  }catch(e){if(epoch===headEpoch){stopHead();el('chazAutoHead').checked=false;el('chazHeadStatus').textContent=String(e.message||e);}}
+  finally{try{detector?.close()}catch{}if(preview){preview.pause();preview.srcObject=null;}if(epoch===headEpoch)headLoading=false;}
+ }
+ el('chazAutoHead').onchange=()=>{if(el('chazAutoHead').checked)void startHead();else stopHead();};
  el('kostyaInvite').onclick=inviteBot;
  el('kostyaRemove').onclick=remove;
- el('kostyaAsk').onclick=ask;
+ el('kostyaAsk').onclick=()=>ask();
  el('kostyaStop').onclick=stopSpeaking;
  el('kostyaConsent').onchange=sync;
  el('kostyaListen').onclick=()=>startClip(false);
