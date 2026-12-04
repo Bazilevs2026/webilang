@@ -20,23 +20,27 @@ const getSecret = () => process.env.WEBILANG_RTK_HOST_CODE || '';
 function signature(payloadB64) {
   return crypto.createHmac('sha256', getSecret()).update(payloadB64).digest('base64url');
 }
-function signInvite(meetingId) {
-  const payload = b64u(JSON.stringify({ m: meetingId, e: Math.floor(Date.now() / 1000) + INVITE_SECONDS }));
+function signInvite(meetingId, hostId) {
+  const payload = b64u(JSON.stringify({ m: meetingId, e: Math.floor(Date.now() / 1000) + INVITE_SECONDS, ...(hostId?{h:hostId}:{}) }));
   return `${payload}.${signature(payload)}`;
 }
-function verifyInvite(invite) {
+function verifySigned(invite, purpose='invite') {
   if (typeof invite !== 'string' || invite.length > 1000) return null;
   const parts = invite.split('.');
   if (parts.length !== 2 || !/^[A-Za-z0-9_-]+$/.test(parts[0]) || !/^[A-Za-z0-9_-]+$/.test(parts[1])) return null;
-  const expected = Buffer.from(signature(parts[0]));
+  const expected = Buffer.from(signature(purpose==='resume'?'resume:'+parts[0]:parts[0]));
   const supplied = Buffer.from(parts[1]);
   if (expected.length !== supplied.length || !crypto.timingSafeEqual(expected, supplied)) return null;
   try {
     const data = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
     if (!data || typeof data.e !== 'number' || data.e < Date.now() / 1000 || data.e > Date.now() / 1000 + INVITE_SECONDS + 120) return null;
     if (typeof data.m !== 'string' || !/^[0-9a-f-]{36}$/i.test(data.m)) return null;
-    return data.m;
+    return data;
   } catch (_) { return null; }
+}
+function signResume(meetingId,hostId,ownerId,invite){
+ const payload=b64u(JSON.stringify({m:meetingId,h:hostId,o:ownerId,e:Math.floor(Date.now()/1000)+INVITE_SECONDS,i:crypto.createHash('sha256').update(invite).digest('hex')}));
+ return payload+'.'+signature('resume:'+payload);
 }
 function safeName(name) {
   return String(name || 'Webilang Student').replace(/[<>\x00-\x1f]/g, '').trim().slice(0, 42) || 'Webilang Student';
@@ -113,9 +117,19 @@ module.exports = async function handler(req, res) {
     const raw = req.body;
     const body = typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
     const name = safeName(body.name);
+    if(body.action==='resumeClassroom'){
+      const teacher=await classroomTeacher(req);
+      if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
+      const resume=verifySigned(body.resume,'resume'),inv=verifySigned(body.invite);
+      if(!resume||!inv||resume.o!==teacher.user.id||resume.m!==inv.m||resume.h!==inv.h||resume.i!==crypto.createHash('sha256').update(body.invite).digest('hex')||typeof resume.h!=='string'||! /^[a-zA-Z0-9_-]{1,120}$/.test(resume.h))return res.status(403).json({error:'Classroom recovery link is invalid, expired or belongs to another teacher.'});
+      const participant=await cfPost('/meetings/'+encodeURIComponent(resume.m)+'/participants/'+encodeURIComponent(resume.h)+'/token',{expires_on:new Date(Math.min(resume.e*1000,Date.now()+PARTICIPANT_SECONDS*1000)).toISOString()});
+      if(!participant?.token)throw Error('Cloudflare did not issue a replacement teacher token');
+      return res.status(200).json({authToken:participant.token,invite:body.invite,hostId:resume.h,resume:body.resume});
+    }
     if (body.action === 'create' || body.action === 'createClassroom') {
+      let teacher=null;
       if(body.action==='createClassroom'){
-        const teacher=await classroomTeacher(req);
+        teacher=await classroomTeacher(req);
         if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
       }else if (!safeEqual(body.hostCode, getSecret())) return res.status(403).json({ error: 'Incorrect organizer access code' });
       const activity = Object.hasOwn(ACTIVITIES, body.activity) ? body.activity : 'chat';
@@ -129,10 +143,13 @@ module.exports = async function handler(req, res) {
         token: { expires_on: new Date(Date.now() + PARTICIPANT_SECONDS * 1000).toISOString() }
       });
       if (!participant?.token) throw new Error('Cloudflare did not issue a participant token');
-      return res.status(200).json({ authToken: participant.token, invite: signInvite(meeting.id), expiresInHours: 24 });
+      if(body.action==='createClassroom'&&typeof participant.id!=='string')throw Error('Cloudflare did not return the teacher participant ID');
+      const hostId=body.action==='createClassroom'?participant.id:null;
+      const invite=signInvite(meeting.id,hostId);
+      return res.status(200).json({ authToken: participant.token, invite, expiresInHours: 24, ...(hostId?{hostId,resume:signResume(meeting.id,hostId,teacher.user.id,invite)}:{}) });
     }
     if (body.action === 'join') {
-      const meetingId = verifyInvite(body.invite);
+      const invitation=verifySigned(body.invite);const meetingId=invitation?.m;
       if (!meetingId) return res.status(403).json({ error: 'This invitation is invalid or has expired. Request a fresh link.' });
       const participant = await cfPost(`/meetings/${encodeURIComponent(meetingId)}/participants`, {
         name,
@@ -141,7 +158,7 @@ module.exports = async function handler(req, res) {
         token: { expires_on: new Date(Date.now() + PARTICIPANT_SECONDS * 1000).toISOString() }
       });
       if (!participant?.token) throw new Error('Cloudflare did not issue a participant token');
-      return res.status(200).json({ authToken: participant.token });
+      return res.status(200).json({ authToken: participant.token, hostId: typeof invitation.h==='string'?invitation.h:null });
     }
     return res.status(400).json({ error: 'Unknown action' });
   } catch (e) {
