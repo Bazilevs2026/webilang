@@ -1,8 +1,8 @@
-/* Teacher-controlled experimental Kostya participant. No changes to the main SDK connection, recording or archives. */
+/* Teacher-controlled experimental Chaz participant. No changes to the main SDK connection, recording or archives. */
 (() => {
  'use strict';
  const el=id=>document.getElementById(id);
- let bot=null,botId='',ctx=null,out=null,source=null,phase='idle',generation=0,history=[],clip=null,peerKey='',controller=null;
+ let bot=null,botId='',ctx=null,out=null,source=null,phase='idle',generation=0,history=[],clip=null,peerKey='',controller=null,avatar=null,avatarNotice='';
  const host=()=>!guest&&teacherReady&&api?.self?.roomState==='joined';
  const botJoined=()=>bot?.self?.roomState==='joined';
  const peers=()=>sharePeers().filter(p=>p.id!==bot?.self?.id&&p.userId!==botId&&p.id!==botId&&p.id!==bot?.self?.userId);
@@ -12,7 +12,7 @@
   if(!joined){if(phase!=='idle')void remove();return;}
   const key=peers().map(p=>p.userId||p.id).sort().join('|');
   if(key!==peerKey){peerKey=key;el('kostyaConsent').checked=false;if(clip)finishClip(true);}
-  if(bot&&phase==='ready'&&!botJoined())status('Kostya is waiting to join or reconnect. Check meeting controls.');
+  if(bot&&phase==='ready'&&!botJoined())status('Chaz is waiting to join or reconnect. Check meeting controls.');
   el('kostyaInvite').disabled=phase!=='idle';
   el('kostyaRemove').disabled=phase==='idle'||phase==='removing';
   el('kostyaControls').classList.toggle('hidden',!bot);
@@ -32,7 +32,7 @@
  }
  async function inviteBot(){
   if(!host()||phase!=='idle')return;
-  const g=++generation;phase='connecting';sync();status('Inviting Kostya…');
+  const g=++generation;phase='connecting';sync();status('Inviting Chaz…');
   let client=null;
   try{
    const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw Error('Web Audio not available in this browser.');
@@ -50,38 +50,53 @@
    await client.self.enableAudio(track);
    if(g!==generation){await client.leave();return;}
    if(client.self.audioTrack?.readyState!=='live'||!client.self.audioEnabled)throw Error('The AI audio track could not be published.');
-   phase='ready';history=[];status(botJoined()?'Kostya joined. Ask him when you are ready.':'Kostya is waiting for admission.');sync();
-  }catch(e){if(g===generation){await remove();status('Could not invite Kostya: '+String(e.message||e));}else if(client)try{await client.leave()}catch{}}
+   phase='ready';history=[];status(botJoined()?'Chaz joined. Ask him when you are ready.':'Chaz is waiting for admission.');sync();
+   // Video is optional: never interrupt the working voice connection if WebGL or the model fails.
+   void attachAvatar(client,g);
+  }catch(e){if(g===generation){await remove();status('Could not invite Chaz: '+String(e.message||e));}else if(client)try{await client.leave()}catch{}}
  }
- function stopSpeaking(){const s=source;source=null;if(s){try{s.stop()}catch{}try{s.disconnect()}catch{}}if(phase==='speaking'){phase='ready';status('Kostya stopped speaking.');}sync();}
+ async function attachAvatar(client,g){
+  let candidate=null;
+  try{
+   const {createChazVideo}=await import('/webilang-global/webilang-classroom-chaz-video.js');
+   if(g!==generation||bot!==client)return;
+   candidate=await createChazVideo(()=>phase==='speaking');
+   if(g!==generation||bot!==client){candidate.dispose();return;}
+   await client.self.enableVideo(candidate.track);
+   if(g!==generation||bot!==client){candidate.dispose();return;}
+   if(!client.self.videoEnabled||client.self.videoTrack?.readyState!=='live')throw Error('Avatar track was not published.');
+   avatar=candidate;avatarNotice='';if(phase==='ready')status('Chaz joined with animated video. Ask him when you are ready.');
+  }catch(e){candidate?.dispose();if(g===generation&&bot===client){avatarNotice=' · Avatar unavailable (voice remains active): '+String(e.message||e).slice(0,120);if(phase==='ready')status('Chaz joined'+avatarNotice);}}
+ }
+ function stopSpeaking(){const s=source;source=null;if(s){try{s.stop()}catch{}try{s.disconnect()}catch{}}if(phase==='speaking'){phase='ready';status('Chaz stopped speaking.');}sync();}
  async function remove(){
   if(phase==='removing')return;
   ++generation;phase='removing';controller?.abort();controller=null;
   if(clip)finishClip(true);stopSpeaking();
-  const client=bot,c=ctx,d=out;bot=null;ctx=null;out=null;botId='';history=[];
+  const client=bot,c=ctx,d=out,v=avatar;bot=null;ctx=null;out=null;botId='';history=[];avatar=null;avatarNotice='';v?.dispose();
   el('kostyaConsent').checked=false;el('kostyaPrompt').value='';el('kostyaAnswer').textContent='';
   try{await client?.leave()}catch{}for(const t of d?.stream.getTracks()||[])t.stop();try{await c?.close()}catch{}
-  phase='idle';status('Kostya is not in the classroom.');sync();
+  phase='idle';status('Chaz is not in the classroom.');sync();
  }
  async function ask(){
   if(!host()||phase!=='ready'||!botJoined()||clip)return;
   const message=el('kostyaPrompt').value.trim();if(!message){status('Type a question or capture a short clip first.');return;}
-  const g=generation,language=el('kostyaLanguage').value;phase='thinking';sync();status('Kostya is thinking…');controller=new AbortController();
+  const g=generation,language=el('kostyaLanguage').value;phase='thinking';sync();status('Chaz is thinking…');controller=new AbortController();
   try{
    await ctx.resume();
    const r=await request('kostyaReply',{message,topic,language,level:el('kostyaLevel').value,history},false,controller.signal);
    if(g!==generation)return;
-   el('kostyaAnswer').textContent='Kostya: '+r.reply;status('Preparing voice…');
+   el('kostyaAnswer').textContent='Chaz: '+r.reply;status('Preparing voice…');
    const audio=await request('kostyaSpeech',{text:r.reply,language},true,controller.signal);
    if(g!==generation)return;
    const buffer=await ctx.decodeAudioData(audio.bytes);
    if(g!==generation)return;
-   if(!host()||!botJoined())throw Error('Kostya is no longer connected.');
+   if(!host()||!botJoined())throw Error('Chaz is no longer connected.');
    const s=ctx.createBufferSource();s.buffer=buffer;s.connect(out);source=s;phase='speaking';
    history.push({role:'user',content:message},{role:'assistant',content:r.reply});history=history.slice(-10);
-   s.onended=()=>{if(source===s){source=null;try{s.disconnect()}catch{}phase='ready';status('Kostya is ready for the next question.');sync();}};
-   s.start();status('Kostya is speaking · '+(audio.voice||'AI voice'));sync();
-  }catch(e){if(g===generation){phase='ready';status('Kostya: '+String(e.message||e));sync();}}
+   s.onended=()=>{if(source===s){source=null;try{s.disconnect()}catch{}phase='ready';status('Chaz is ready for the next question.'+avatarNotice);sync();}};
+   s.start();status('Chaz is speaking · '+(audio.voice||'AI voice'));sync();
+  }catch(e){if(g===generation){phase='ready';status('Chaz: '+String(e.message||e));sync();}}
   finally{if(g===generation)controller=null;}
  }
  function finishClip(cancel=false){if(!clip)return;const x=clip;x.cancelled=x.cancelled||cancel;clearTimeout(x.timer);if(x.rec.state!=='inactive')x.rec.stop();}
@@ -114,7 +129,7 @@
      const r=await request('kostyaTranscribe',{audio,mime:blob.type,consent:true,language:x.language},false,controller.signal);
      if(x.g!==generation)return;
      if(!r.text)throw Error('No clear speech detected.');
-     el('kostyaPrompt').value=r.text;status('Clip transcribed. Review the text and click Ask Kostya to respond.');
+     el('kostyaPrompt').value=r.text;status('Clip transcribed. Review the text and click Ask Chaz to respond.');
     }catch(e){if(x.g===generation)status(String(e.message||e));}
     finally{if(x.g===generation){phase='ready';controller=null;sync();}}
    };
