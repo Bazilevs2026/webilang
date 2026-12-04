@@ -18,6 +18,17 @@ async function ensureSaved(r,key,plain){
  if(error)throw error;if(owner!==uid)throw Error('Teacher account changed.');return data;
 }
 async function cloudFiles(id){const {data,error}=await auth.storage.from(BUCKET).list(owner+'/'+id,{limit:100});if(error)throw error;return (data||[]).filter(f=>f.id&&/^recording-[a-zA-Z0-9-]+\.(mp4|webm|mov)$/.test(f.name));}
+let browserTusPromise=null;
+function browserTus(){
+ if(window.tus?.Upload)return Promise.resolve(window.tus);
+ if(!browserTusPromise)browserTusPromise=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tus.min.js';script.async=true;script.crossOrigin='anonymous';
+  script.onload=()=>{if(typeof window.tus?.Upload==='function')resolve(window.tus);else{script.remove();reject(Error('Browser uploader could not initialize.'));}};
+  script.onerror=()=>{script.remove();reject(Error('Browser uploader could not load. Check your internet connection and retry.'));};
+  document.head.append(script);
+ }).catch(e=>{browserTusPromise=null;throw e;});
+ return browserTusPromise;
+}
 async function uploadVideo(file,lesson,progress){
  const uid=owner;if(!uid||lesson.teacher_id!==uid)throw Error('Sign in as the lesson owner.');
  const types={'video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov'};const ext=types[file.type]||({mp4:'mp4',webm:'webm',mov:'mov'}[file.name.split('.').pop().toLowerCase()]);
@@ -25,10 +36,13 @@ async function uploadVideo(file,lesson,progress){
  const mime=Object.keys(types).find(k=>types[k]===ext);
  const {data,error}=await auth.auth.getSession();if(error||data.session?.user.id!==uid)throw Error('Sign in again.');
  const path=uid+'/'+lesson.id+'/recording-'+crypto.randomUUID()+'.'+ext;
- const {Upload}=await import('https://esm.sh/tus-js-client@4.3.1');
+ if(!file.size)throw Error('The selected video file is empty.');
+ if(file.size<=6*1024*1024){progress(0);const {error}=await auth.storage.from(BUCKET).upload(path,file,{contentType:mime,upsert:false,cacheControl:'0'});if(error)throw error;progress(100);return;}
+ const {Upload}=await browserTus();
+ if(owner!==uid)throw Error('Teacher account changed.');
  const host=new URL(SUPABASE_URL);const endpoint='https://'+host.hostname.split('.')[0]+'.storage.supabase.co/storage/v1/upload/resumable';
  await new Promise((resolve,reject)=>{
-  const upload=new Upload(file,{endpoint,headers:{authorization:'Bearer '+data.session.access_token,apikey:SUPABASE_PUBLISHABLE_KEY},metadata:{bucketName:BUCKET,objectName:path,contentType:mime,cacheControl:'0'},chunkSize:6*1024*1024,storeFingerprintForResuming:false,removeFingerprintOnSuccess:true,retryDelays:[0,1000,3000,5000],onProgress:(n,total)=>progress(Math.round(n/total*100)),onError:e=>{activeUploads.delete(upload);reject(e);},onSuccess:()=>{activeUploads.delete(upload);resolve();}});
+  const upload=new Upload(file,{endpoint,headers:{authorization:'Bearer '+data.session.access_token,apikey:SUPABASE_PUBLISHABLE_KEY},metadata:{bucketName:BUCKET,objectName:path,contentType:mime,cacheControl:'0'},chunkSize:6*1024*1024,storeFingerprintForResuming:false,removeFingerprintOnSuccess:true,retryDelays:[0,1000,3000,5000],onProgress:(n,total)=>progress(Math.round(n/total*100)),onError:e=>{activeUploads.delete(upload);const code=e.originalResponse?.getStatus?.();reject(Error(code===413?'This recording exceeds the current Supabase upload limit. Check Storage settings and your plan.':code===403||code===401?'Upload permission denied. Sign in again and check the private storage configuration.':e.message||'Video upload failed. Retry.'));},onSuccess:()=>{activeUploads.delete(upload);resolve();}});
   activeUploads.add(upload);upload.start();
  });
 }
