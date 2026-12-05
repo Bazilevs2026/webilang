@@ -97,7 +97,7 @@
    const packet={v:1,state:next,revision:++revision};
    await c.sendTextMessage(PREFIX+JSON.stringify(packet));
    if(g!==generation||c!==chatConnection||!host())return false;
-   state=M.normalize(next);render();say(state.kind==='closed'?'Sharing stopped.':'Shared with the classroom.');return true;
+   state=M.normalize(next);window.classroomMobileShare?.lessonChanged();render();say(state.kind==='closed'?'Sharing stopped.':'Shared with the classroom.');return true;
   }catch(e){if(g===generation)say('Could not share materials. Try again.');return false;}
   finally{if(g===generation){busy=false;sync();render();}}
  }
@@ -109,7 +109,7 @@
    const d=JSON.parse(m.message.slice(PREFIX.length)),t=Number(m.timeMs)||new Date(m.time).getTime()||0,id=String(m.id||'');
    if(d.v!==1||!M.valid(d.state)||!Number.isSafeInteger(d.revision)||d.revision<1||!t||t>Date.now()+60000||Date.now()-t>24*60*60*1000)return true;
    if(t<lastTime||t===lastTime&&(d.revision<revision||d.revision===revision&&id<=lastId))return true;
-   lastTime=t;lastId=id;revision=d.revision;state=M.normalize(d.state);render();
+   lastTime=t;lastId=id;revision=d.revision;state=M.normalize(d.state);window.classroomMobileShare?.lessonChanged();render();
   }catch{}
   return true;
  }
