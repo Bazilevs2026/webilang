@@ -4,7 +4,7 @@
  const M=window.WebilangLessonMaterials,el=id=>document.getElementById(id);
  const PREFIX='[WL_LESSON_V1]';
  let state=M.initial(),revision=0,lastTime=0,lastId='',busy=false,generation=0,peersKey='',loaded=false,applying=false,replayTimer=0,navObserver=null,followTimer=0,wasConnected=false;
- const host=()=>!guest&&teacherReady&&api?.self?.roomState==='joined';
+ const host=()=>!guest&&controllerReady()&&api?.self?.roomState==='joined';
  const connected=()=>api?.self?.roomState==='joined';
  const frame=el('lessonFrame');
  function say(t){el('lessonControlStatus').textContent=t;}
@@ -91,6 +91,7 @@
   if(h){const key=sharePeers().map(p=>p.userId||p.id).sort().join('|');if(key!==peersKey){peersKey=key;clearTimeout(replayTimer);if(state.kind!=='closed')replayTimer=setTimeout(()=>{if(host()&&!busy)void publish(state,true);},900);}}
  }
  async function publish(next,replay=false){
+  if(privateAI){if(!host()||!M.valid(next))return false;state=M.normalize(next);render();say(state.kind==='closed'?'Material closed.':'Lesson material open.');return true;}
   if(!host()||busy||!M.valid(next)||!chatConnection||!chatAllowed()||typeof chatConnection.sendTextMessage!=='function'){if(!replay)say('Connect to classroom chat before sharing materials.');return false;}
   const g=generation,c=chatConnection;busy=true;sync();render();
   try{

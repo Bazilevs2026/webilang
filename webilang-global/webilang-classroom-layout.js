@@ -16,10 +16,10 @@
  document.querySelectorAll('#room [data-close-dock]').forEach(b=>b.addEventListener('click',()=>open('')));
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&current&&room.classList.contains('live-connected'))open('');});
  function sync(joined){
-  joined=!!joined;const teacher=!guest&&teacherReady;
+  joined=!!joined;const teacher=!guest&&controllerReady();
   el('wlToolbar').classList.toggle('hidden',!joined);
   const sharing=joined&&api?.self?.screenShareEnabled===true;el('shareScreen').classList.toggle('hidden',sharing);el('stopShare').classList.toggle('hidden',!sharing);
-  el('wlInvite').classList.toggle('hidden',!teacher);
+  el('wlInvite').classList.toggle('hidden',!teacher||privateAI);
   el('wlChaz').classList.toggle('hidden',!teacher);el('wlMaterials').classList.toggle('hidden',!teacher);
   el('wlRecord').classList.toggle('hidden',!recordedRoom||!teacher);
   el('wlLiveLabel').textContent=joined?'Live':'Ready';if(joined)el('newRoom').classList.add('hidden');if(!joined)el('wlParticipantCount').textContent='';
