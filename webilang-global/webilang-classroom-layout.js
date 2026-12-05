@@ -2,13 +2,13 @@
 (()=>{
  'use strict';
  const el=id=>document.getElementById(id),room=el('room'),dock=el('wlDock');
- let current='',wasJoined=false,wasMaterial=false,focusKey='',manualFocus=false,remoteScreen=false,lastPeers=[],unread=0,chatSince=0,toastTimer=0,lostConnection=false;
+ let current='',wasJoined=false,wasMaterial=false,focusKey='',manualFocus=false,remoteScreen=false,lastPeers=[],unread=0,chatSince=0,toastTimer=0,lostConnection=false,fullViewport=0;
  const panels=['invite','chaz','materials','chat','record','settings'];
  function closeNative(){if(typeof nativeMode!=='undefined'&&nativeMode&&gallery){nativeMode=false;el('video').classList.add('custom-mode');gallery.classList.remove('hidden');el('nativeView').textContent='Native meeting controls';}}
  function open(key){
   if(key&&!panels.includes(key))return;
   if(current==='settings'&&key!=='settings')closeNative();
-  current=key||'';if(current==='chat'){unread=0;updateUnread();dismissToast();}room.classList.toggle('dock-open',!!current);dock.classList.toggle('hidden',!current);
+  if(current==='chat'&&key!=='chat')el('chatText').blur();current=key||'';room.classList.toggle('chat-open',current==='chat');if(current==='chat'){unread=0;updateUnread();dismissToast();}syncChatViewport();room.classList.toggle('dock-open',!!current);dock.classList.toggle('hidden',!current);
   for(const p of panels)el('dock-'+p).classList.toggle('hidden',p!==current);
   document.querySelectorAll('#room [data-dock]').forEach(b=>b.setAttribute('aria-expanded',String(b.dataset.dock===current)));
  }
@@ -21,7 +21,7 @@
   const sharing=joined&&api?.self?.screenShareEnabled===true;el('shareScreen').classList.toggle('hidden',sharing);el('stopShare').classList.toggle('hidden',!sharing);
   el('wlInvite').classList.toggle('hidden',!teacher);
   el('wlChaz').classList.toggle('hidden',!teacher);el('wlMaterials').classList.toggle('hidden',!teacher);
-  el('wlRecord').classList.toggle('hidden',!recordedRoom);
+  el('wlRecord').classList.toggle('hidden',!recordedRoom||!teacher);
   el('wlLiveLabel').textContent=joined?'Live':'Ready';if(joined)el('newRoom').classList.add('hidden');if(!joined)el('wlParticipantCount').textContent='';
   if(joined&&!wasJoined){lostConnection=false;closeNative();if(current==='invite')open('');}
   if(!joined&&wasJoined){lostConnection=true;open('');dismissToast();}
@@ -41,6 +41,22 @@
  }
  function reset(){open('');lostConnection=false;el('wlReconnectPrompt').classList.add('hidden');wasJoined=false;wasMaterial=false;focusKey='';manualFocus=false;remoteScreen=false;lastPeers=[];unread=0;chatSince=0;dismissToast();updateUnread();room.classList.remove('remote-screen-open');el('wlGridView').classList.add('hidden');if(document.pictureInPictureElement)document.exitPictureInPicture?.().catch(()=>{});el('wlToolbar').classList.add('hidden');el('wlChazIndicator').classList.add('hidden');el('wlRecordingBadge').classList.add('hidden');}
  
+ function syncChatViewport(){
+  const mobile=matchMedia('(max-width:850px)').matches,v=window.visualViewport;
+  const h=Math.round(v?.height||window.innerHeight),top=Math.max(0,Math.round(v?.offsetTop||0));
+  const typing=document.activeElement===el('chatText');
+  if(!typing)fullViewport=Math.max(h,window.innerHeight);
+  else if(!fullViewport)fullViewport=Math.max(h,window.innerHeight);
+  const keyboard=mobile&&current==='chat'&&typing&&(fullViewport-h>90||window.innerHeight-h>90||!v);
+  room.classList.toggle('chat-keyboard',keyboard);
+  if(mobile&&current==='chat'){room.style.setProperty('--wl-visual-height',h+'px');room.style.setProperty('--wl-visual-top',top+'px');}
+  else{room.style.removeProperty('--wl-visual-height');room.style.removeProperty('--wl-visual-top');}
+ }
+ function chatSubmitted(){if(matchMedia('(max-width:850px)').matches){el('chatText').blur();syncChatViewport();}}
+ window.visualViewport?.addEventListener('resize',syncChatViewport);window.visualViewport?.addEventListener('scroll',syncChatViewport);
+ window.addEventListener('resize',syncChatViewport);
+ el('chatText').addEventListener('focus',()=>{fullViewport=Math.max(window.visualViewport?.height||0,window.innerHeight);syncChatViewport();});
+ el('chatText').addEventListener('blur',syncChatViewport);
  function updateUnread(){const b=el('wlChatUnread');b.textContent=unread>99?'99+':String(unread);b.classList.toggle('hidden',!unread);}
  function dismissToast(){clearTimeout(toastTimer);el('wlChatToast').classList.add('hidden');el('wlToastText').replaceChildren();}
  function chatConnected(){chatSince=Date.now();unread=0;updateUnread();dismissToast();}
@@ -82,6 +98,6 @@
  }
  el('wlPip').onclick=()=>pip();el('wlReconnectNow').onclick=()=>el('reconnectRoom').click();
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&api?.self?.roomState==='joined'){try{refreshGallery();void syncChatHistory(chatGeneration);}catch{}}});
- window.classroomLayout={sync,reset,materialChanged,chatConnected,incomingChat,galleryChanged,focus,pip};
+ window.classroomLayout={sync,reset,materialChanged,chatConnected,incomingChat,galleryChanged,focus,pip,chatSubmitted};
  sync(false);
 })();
