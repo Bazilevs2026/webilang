@@ -247,9 +247,10 @@ body:has(#room.live-connected){overflow:hidden}
 <span id="wlChazIndicator" class="wl-chaz-indicator hidden" aria-live="polite"></span>
 </nav>
 </section>
-</main><script>
+</main><script src="/lib/classroom-invite.js?v=1"></script>
+<script>
 const $=id=>document.getElementById(id),qs=new URLSearchParams(location.search);
-const invite=qs.get('invite')||'',guest=!!invite;
+const compactInvite=qs.get('i'),invite=qs.get('invite')||(compactInvite!==null?window.WebilangInvite.unpack(compactInvite)||'':''),guest=qs.has('invite')||compactInvite!==null;
 let api=null,element=null,session=0,token='',busy=false,roomInvite='',topic='English conversation',poll=0;
 let authClient=null,teacherReady=false,checkingTeacher=false;
 let audioSwitching=false,lastAudioRefresh=0;let audioMessage='';
@@ -300,7 +301,7 @@ async function recoverRoom(){
 $('resumeRoom').onclick=recoverRoom;
 function openPreparedRoom(){
  $('recordBanner').classList.toggle('hidden',!recordedRoom);$('liveArchiveLink').classList.toggle('hidden',guest);$('recordControls').classList.toggle('hidden',guest||!recordedRoom);renderRecording();
- const u=new URL(location.pathname,location.origin);u.searchParams.set('invite',roomInvite);u.searchParams.set('topic',topic);$('inviteUrl').value=u.toString();
+ $('inviteUrl').value=window.WebilangInvite.link(location.origin,roomInvite,topic);
  $('inviteArea').classList.toggle('hidden',guest);$('roomTopic').textContent=topic;$('setup').classList.add('hidden');$('room').classList.remove('hidden');$('joinArea').classList.remove('hidden');$('join').disabled=false;$('join').textContent='Join video classroom';$('newRoom').classList.add('hidden');rememberRoom();window.classroomLayout?.sync(false);
 }
 function validInvite(x){return x.length<=1000&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(x);}
@@ -309,7 +310,7 @@ function updateRecordingChoice(){const enabled=$('recordLesson').value!=='off';$
 $('recordLesson').onchange=updateRecordingChoice;$('recordTranscript').onchange=updateRecordingChoice;
 function inviteRecordingHint(value){try{let p=value.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');const d=JSON.parse(atob(p));$('transcriptConsentText').textContent=(d.t===1||(d.r===1&&d.t===undefined))?'The whole meeting will be transcribed, including periods when video recording is paused or has not started.':'Automatic full-meeting transcription is disabled.';return [1,2].includes(d.r);}catch(e){return false;}}
 function saveArchive(proof){if(!proof||guest||!teacherOwner)return;try{const raw=JSON.parse(localStorage.getItem(LESSON_ARCHIVE_KEY)||'[]'),list=Array.isArray(raw)?raw:[];localStorage.setItem(LESSON_ARCHIVE_KEY,JSON.stringify([{proof,owner:teacherOwner,topic,created:Date.now()},...list.filter(x=>x.proof!==proof&&Date.now()-x.created<8*86400000)].slice(0,100)));}catch(e){msg('setupStatus','Lesson created, but browser archive metadata could not be saved.',true);}}
-if(guest){$('archiveEntry').classList.add('hidden');showRecordConsent(inviteRecordingHint(invite));$('hostFields').classList.add('hidden');$('topic').required=false;$('setupTitle').textContent='Join your lesson';$('prepare').textContent='Prepare to join';topic=(qs.get('topic')||'Webilang lesson').slice(0,120);$('subtitle').textContent='You have been invited to: '+topic;$('prepare').disabled=false;if(!validInvite(invite)){msg('setupStatus','Invalid invitation. Ask the teacher for a fresh link.',true);$('prepare').disabled=true;}}else{void checkTeacher();}
+if(guest){$('archiveEntry').classList.add('hidden');showRecordConsent(inviteRecordingHint(invite));$('hostFields').classList.add('hidden');$('topic').required=false;$('setupTitle').textContent='Join your lesson';$('prepare').textContent='Prepare to join';topic=(qs.get('topic')||qs.get('t')||(compactInvite!==null?'English conversation':'Webilang lesson')).slice(0,120);$('subtitle').textContent='You have been invited to: '+topic;$('prepare').disabled=false;if(!validInvite(invite)){msg('setupStatus','Invalid invitation. Ask the teacher for a fresh link.',true);$('prepare').disabled=true;}}else{void checkTeacher();}
 $('roomForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('prepare').disabled=true;const n=++session;try{
  const name=$('name').value.trim();if(!name)throw Error('Enter your display name.');
  const headers={'Content-Type':'application/json'};const data={action:guest?'join':'createClassroom',name};if(guest){data.invite=invite;data.consent=$('recordConsent').checked;}else{if(!teacherReady||!authClient)throw Error('Sign in with your Webilang administrator account first.');const {data:sessionData,error}=await authClient.auth.getSession();if(error||!sessionData.session?.access_token){teacherReady=false;throw Error('Your session expired. Sign in again.');}headers.Authorization='Bearer '+sessionData.session.access_token;topic=$('topic').value.trim().slice(0,120)||'English conversation';data.topic=topic;data.recordingMode=$('recordLesson').value;data.transcript=$('recordTranscript').checked;data.consent=$('recordConsent').checked;}
