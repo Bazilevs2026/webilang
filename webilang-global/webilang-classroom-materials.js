@@ -3,7 +3,7 @@
  'use strict';
  const M=window.WebilangLessonMaterials,el=id=>document.getElementById(id);
  const PREFIX='[WL_LESSON_V1]';
- let state=M.initial(),revision=0,lastTime=0,lastId='',busy=false,generation=0,peersKey='',loaded=false,applying=false,replayTimer=0,navObserver=null,followTimer=0;
+ let state=M.initial(),revision=0,lastTime=0,lastId='',busy=false,generation=0,peersKey='',loaded=false,applying=false,replayTimer=0,navObserver=null,followTimer=0,wasConnected=false;
  const host=()=>!guest&&teacherReady&&api?.self?.roomState==='joined';
  const connected=()=>api?.self?.roomState==='joined';
  const frame=el('lessonFrame');
@@ -65,7 +65,7 @@
   const open=state.kind!=='closed'&&connected();
   el('lessonStage').classList.toggle('hidden',!open);el('room').classList.toggle('material-open',open);window.classroomLayout?.materialChanged(open);window.classroomFollow?.materialChanged(M.normalize(state));
   el('lessonNav').classList.toggle('hidden',!host());el('lessonStudentInfo').classList.toggle('hidden',host());
-  if(!open){if(frame.hasAttribute('src')){detachObserver();frame.removeAttribute('src');loaded=false;}return;}
+  if(!open){if(!connected()&&state.kind!=='closed')return;if(frame.hasAttribute('src')){detachObserver();frame.removeAttribute('src');loaded=false;}return;}
   const page=state.kind==='page',happiness=page&&state.page==='happiness';
   el('lessonPrev').classList.toggle('hidden',page&&!happiness);el('lessonNext').classList.toggle('hidden',page&&!happiness);el('lessonSection').classList.toggle('hidden',page&&!happiness);
   if(page){const p=M.pages.find(x=>x.id===state.page),section=happiness?M.happinessSections.find(x=>x.id===(state.pageSection||'read')):null;el('lessonMaterialTitle').textContent=p.title+(section?' · '+section.title:'');el('lessonSlide').classList.add('hidden');frame.classList.remove('hidden');if(frame.getAttribute('src')!==p.path){detachObserver();loaded=false;frame.src=p.path;}else if(happiness)selectHappinessTab();el('lessonClose').disabled=busy;
@@ -86,7 +86,8 @@
   const h=host();el('lessonControls').classList.toggle('hidden',!h);
   el('lessonTakeover').disabled=!el('lessonAI').checked;
   el('lessonModule').disabled=busy||!h;el('lessonPresentation').disabled=busy||!h;document.querySelectorAll('[data-material-page]').forEach(b=>b.disabled=busy||!h);
-  if(!connected()){if(state.kind!=='closed')reset();return;}
+  if(!connected()){if(wasConnected){wasConnected=false;render();}return;}
+  if(!wasConnected){wasConnected=true;render();if(h&&state.kind!=='closed'){clearTimeout(replayTimer);replayTimer=setTimeout(()=>{if(host()&&!busy)void publish(state,true);},900);}}
   if(h){const key=sharePeers().map(p=>p.userId||p.id).sort().join('|');if(key!==peersKey){peersKey=key;clearTimeout(replayTimer);if(state.kind!=='closed')replayTimer=setTimeout(()=>{if(host()&&!busy)void publish(state,true);},900);}}
  }
  async function publish(next,replay=false){
@@ -112,7 +113,7 @@
   }catch{}
   return true;
  }
- function reset(){++generation;busy=false;state=M.initial();revision=0;lastTime=0;lastId='';peersKey='';clearTimeout(replayTimer);el('lessonAI').checked=false;detachObserver();render();say('');}
+ function reset(){++generation;wasConnected=false;busy=false;state=M.initial();revision=0;lastTime=0;lastId='';peersKey='';clearTimeout(replayTimer);el('lessonAI').checked=false;detachObserver();render();say('');}
  function manual(action){const next=M.apply(state,action);if(next)void publish(next);}
  el('lessonModule').onclick=()=>manual({action:'open_module',section:'vocab'});
  el('lessonPresentation').onclick=()=>manual({action:'show_presentation',slide:1});
