@@ -29,7 +29,7 @@
   document.querySelectorAll('[data-teacher]').forEach(b=>{b.disabled=phase!=='idle';b.setAttribute('aria-pressed',String(b.dataset.teacher===selected));});el('kostyaInvite').disabled=phase!=='idle';el('kostyaInvite').classList.toggle('hidden',phase!=='idle');el('kostyaRemove').classList.toggle('hidden',phase==='idle');
   el('kostyaRemove').disabled=phase==='idle'||phase==='removing';
   el('kostyaControls').classList.toggle('hidden',!bot);
-  const ready=phase==='ready'&&botJoined()&&!clip;updateWarmup();
+  const ready=phase==='ready'&&botJoined()&&!clip;updateWarmup();if(privateAI&&botJoined()&&peers().length){stopVoice('Unexpected participant joined. End this private lesson.');}
   el('kostyaAsk').disabled=!ready&&!(phase==='ready'&&botJoined()&&clip?.auto);el('chazLessonStart').disabled=phase!=='ready'||!botJoined()||lessonActive||!el('chazVoiceConsent').checked;el('chazLessonEnd').disabled=!lessonActive;el('chazAutoHead').disabled=!botJoined()||!api?.self?.videoEnabled;if(el('chazAutoHead').disabled&&el('chazAutoHead').checked){el('chazAutoHead').checked=false;stopHead();}if(headTrack&&headTrack!==api?.self?.videoTrack){el('chazAutoHead').checked=false;stopHead();}
   el('kostyaListen').disabled=voiceOn||!ready||!el('kostyaConsent').checked||!window.MediaRecorder;
   el('kostyaEndClip').disabled=!clip;
@@ -39,7 +39,7 @@
  }
  async function request(action,data={},binary=false,signal){
   const token=(await authClient.auth.getSession()).data.session?.access_token;
-  if(!token)throw Error('Sign in to your teacher account again.');
+  if(!token)throw Error(privateAI?'Sign in to your Webilang account again.':'Sign in to your teacher account again.');
   const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,...(privateAI?{aiLesson:aiLessonProof}:{invite:roomInvite,resume:roomResume}),language:el('kostyaLanguage').value,...data,teacher:selected}),signal});
   if(!response.ok){let d={};try{d=await response.json()}catch{}throw Error(d.error||'HTTP '+response.status);}
   return binary?{bytes:await response.arrayBuffer(),voice:response.headers.get('X-Webilang-Voice')}:response.json();
