@@ -3,7 +3,7 @@
  'use strict';
  const el=id=>document.getElementById(id),room=el('room'),dock=el('wlDock');
  let current='',wasJoined=false,wasMaterial=false,focusKey='',manualFocus=false,remoteScreen=false,lastPeers=[],unread=0,chatSince=0,toastTimer=0,lostConnection=false,fullViewport=0;
- const panels=['invite','chaz','materials','chat','record','settings'];
+ const panels=['invite','chaz','materials','chat','record','settings','mobile-share'];
  function closeNative(){if(typeof nativeMode!=='undefined'&&nativeMode&&gallery){nativeMode=false;el('video').classList.add('custom-mode');gallery.classList.remove('hidden');el('nativeView').textContent='Native meeting controls';}}
  function open(key){
   if(key&&!panels.includes(key))return;
@@ -74,7 +74,7 @@
   const available=[...grid.querySelectorAll('.camera-tile:not(.screen)')];
   if(focusKey&&!available.some(x=>x.dataset.tileKey===focusKey))focusKey='';
   if(!manualFocus&&guest&&matchMedia('(max-width:650px)').matches&&lastPeers.length){const p=defaultRemote();if(p)focusKey=String(p.id)+':camera';}
-  const focused=!!focusKey&&!wasMaterial&&!remoteScreen&&!gallery?.classList.contains('has-screen')&&available.length>1;
+  const focused=!!focusKey&&!wasMaterial&&!room.classList.contains('attachment-open')&&!remoteScreen&&!gallery?.classList.contains('has-screen')&&available.length>1;
   grid.classList.toggle('focused',focused);let mini=0;
   for(const node of available){const main=focused&&node.dataset.tileKey===focusKey;node.classList.toggle('wl-main-tile',main);if(!main)node.style.setProperty('--wl-mini',String(mini++));node.querySelector('.wl-tile-focus')?.setAttribute('aria-label',main?'Return to gallery':'Focus participant');}
   const b=el('wlGridView');b.classList.toggle('hidden',wasMaterial||remoteScreen||available.length<2);b.textContent=focused?'Gallery':'Focus';el('wlFocusToggle').textContent=focused?'Show gallery':'Focus speaker';
@@ -98,6 +98,6 @@
  }
  el('wlPip').onclick=()=>pip();el('wlReconnectNow').onclick=()=>el('reconnectRoom').click();
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&api?.self?.roomState==='joined'){try{refreshGallery();void syncChatHistory(chatGeneration);}catch{}}});
- window.classroomLayout={sync,reset,materialChanged,chatConnected,incomingChat,galleryChanged,focus,pip,chatSubmitted};
+ window.classroomLayout={sync,reset,materialChanged,openPanel:open,chatConnected,incomingChat,galleryChanged,focus,pip,chatSubmitted};
  sync(false);
 })();
