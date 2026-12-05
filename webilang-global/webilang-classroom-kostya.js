@@ -5,17 +5,21 @@
  let bot=null,botId='',ctx=null,out=null,source=null,phase='idle',generation=0,history=[],clip=null,peerKey='',controller=null,avatar=null,avatarNotice='',voiceOn=false,voiceEpoch=0,voiceTimer=0,voiceStarting=false,gesture='',gestureBusy=false,gestureEpoch=0;
  let lessonActive=false,activeTopic='',pendingQuestion='',questionAt=0,awaitingSpeech=false,headDetector=null,headPreview=null,headTimer=0,headEpoch=0,headLoading=false,headTrack=null,headBusy=false,headLastVoice=0,gestureAnswer=null,autoTurnEpoch=null,turnToken=0;
  const pedagogy=window.WebilangClassroomPedagogy;
+ const profiles={chaz:{name:'Chaz',language:'en'},kostya:{name:'Kostya',language:'en'},nova:{name:'Nova',language:'en'}};let selected='chaz';const teacherName=()=>profiles[selected].name;
+ function ruleKey(){return 'webilang.'+selected+'.approved.v1';}
+ function selectTeacher(id){if(phase!=='idle'||!profiles[id])return;selected=id;el('wlSelectedTeacher').textContent=teacherName()+' · AI';el('kostyaInvite').textContent='Invite '+teacherName();el('kostyaRemove').textContent='Remove '+teacherName();el('kostyaPrompt').placeholder='Ask '+teacherName()+'…';el('kostyaAsk').textContent='Send to '+teacherName();el('kostyaLanguage').value=profiles[id].language;status('Invite Chaz to join.');sync();}
+ document.querySelectorAll('[data-teacher]').forEach(b=>b.onclick=()=>selectTeacher(b.dataset.teacher));
  const host=()=>!guest&&teacherReady&&api?.self?.roomState==='joined';
  const botJoined=()=>bot?.self?.roomState==='joined';
  const peers=()=>sharePeers().filter(p=>p.id!==bot?.self?.id&&p.userId!==botId&&p.id!==botId&&p.id!==bot?.self?.userId);
- function status(text){el('kostyaState').textContent=text;}
+ function status(text){el('kostyaState').textContent=String(text).replace(/\bChaz\b/g,teacherName());}
  function sync(){
   const joined=host();el('kostyaPilot').classList.toggle('hidden',!joined);
   if(!joined){if(phase!=='idle'&&phase!=='removing')void remove();return;}
   const key=peers().map(p=>p.userId||p.id).sort().join('|');
   if(key!==peerKey){peerKey=key;clearQuestion();stopHead();el('chazAutoHead').checked=false;el('kostyaConsent').checked=false;el('chazVoiceConsent').checked=false;stopVoice('Participants changed · obtain agreement again.');if(clip)finishClip(true);}
   if(bot&&phase==='ready'&&!botJoined())status('Chaz is waiting to join or reconnect. Check meeting controls.');
-  el('kostyaInvite').disabled=phase!=='idle';el('kostyaInvite').classList.toggle('hidden',phase!=='idle');el('kostyaRemove').classList.toggle('hidden',phase==='idle');
+  document.querySelectorAll('[data-teacher]').forEach(b=>{b.disabled=phase!=='idle';b.setAttribute('aria-pressed',String(b.dataset.teacher===selected));});el('kostyaInvite').disabled=phase!=='idle';el('kostyaInvite').classList.toggle('hidden',phase!=='idle');el('kostyaRemove').classList.toggle('hidden',phase==='idle');
   el('kostyaRemove').disabled=phase==='idle'||phase==='removing';
   el('kostyaControls').classList.toggle('hidden',!bot);
   const ready=phase==='ready'&&botJoined()&&!clip;
@@ -29,7 +33,7 @@
  async function request(action,data={},binary=false,signal){
   const token=(await authClient.auth.getSession()).data.session?.access_token;
   if(!token)throw Error('Sign in to your teacher account again.');
-  const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,invite:roomInvite,resume:roomResume,language:el('kostyaLanguage').value,...data}),signal});
+  const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,invite:roomInvite,resume:roomResume,language:el('kostyaLanguage').value,...data,teacher:selected}),signal});
   if(!response.ok){let d={};try{d=await response.json()}catch{}throw Error(d.error||'HTTP '+response.status);}
   return binary?{bytes:await response.arrayBuffer(),voice:response.headers.get('X-Webilang-Voice')}:response.json();
  }
@@ -61,9 +65,9 @@
  async function attachAvatar(client,g){
   let candidate=null;
   try{
-   const {createChazVideo}=await import('/webilang-global/webilang-classroom-chaz-video.js?v=3');
+   const {createChazVideo}=await import('/webilang-global/webilang-classroom-chaz-video.js?v=4');
    if(g!==generation||bot!==client)return;
-   candidate=await createChazVideo(()=>phase==='speaking');
+   candidate=await createChazVideo(()=>phase==='speaking',selected);
    if(g!==generation||bot!==client){candidate.dispose();return;}
    await client.self.enableVideo(candidate.track);
    if(g!==generation||bot!==client){candidate.dispose();return;}
@@ -128,7 +132,7 @@
     if(!changed)r.reply=language==='ru'?'Не удалось открыть материал. Продолжим, когда преподаватель разрешит управление.':'I couldn’t change the shared material. We can continue when the teacher enables navigation.';
    }
    gesture='';el('chazGestureStatus').textContent='No gesture selected';
-   el('kostyaAnswer').textContent='Chaz: '+r.reply;status('Chaz is thinking…');
+   el('kostyaAnswer').textContent=teacherName()+': '+r.reply;status('Chaz is thinking…');
    const audio=await request('kostyaSpeech',{text:r.reply,language},true,controller.signal);
    if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
    const buffer=await ctx.decodeAudioData(audio.bytes);
@@ -173,7 +177,7 @@
      if(x.g!==generation||(auto&&(!voiceOn||epoch!==voiceEpoch)))return;
      if(!r.text)throw Error('No clear speech detected.');
      el('kostyaPrompt').value=r.text;status(auto?'Chaz heard: '+r.text:'Clip ready. Review it and send to Chaz.');
-     if(auto){phase='ready';controller=null;const role=el('chazTeachingMode').value;const invited=lessonActive||(peers().length===0&&role!=='assistant')||(awaitingSpeech&&Date.now()-questionAt<35000)||/\b(?:chaz|ch as|chas|chass|chazz)\b|чаз/iu.test(r.text);clearQuestion();if(invited){await ask({auto:true});}else{history.push({role:'user',content:'Classroom context (not a request): '+r.text});history=history.slice(-20);status('Chaz is listening. Say his name to invite a response.');}}
+     if(auto){phase='ready';controller=null;const role=el('chazTeachingMode').value;const invited=lessonActive||(peers().length===0&&role!=='assistant')||(awaitingSpeech&&Date.now()-questionAt<35000)||({chaz:/\b(?:chaz|ch as|chas|chass|chazz)\b|чаз/iu,kostya:/\b(?:kostya|kostia|kostja)\b|костя/iu,nova:/\bnova\b|нова/iu}[selected]).test(r.text);clearQuestion();if(invited){await ask({auto:true});}else{history.push({role:'user',content:'Classroom context (not a request): '+r.text});history=history.slice(-20);status('Chaz is listening. Say his name to invite a response.');}}
     }catch(e){if(x.g===generation)status(String(e.message||e));}
     finally{if(x.g===generation){if(phase==='transcribing'){phase='ready';controller=null;}sync();if(auto&&phase==='ready')scheduleVoice(120);}}
    };
@@ -222,9 +226,9 @@
  };
 
 
- const CHAZ_RULE_KEY='webilang.chaz.approved.v1';
+ 
  function readChazRules(){
-  try{return (JSON.parse(localStorage.getItem(CHAZ_RULE_KEY)||'[]')).filter(r=>r?.status==='approved'&&['both','conversation','coTeacher'].includes(r.appliesTo)).slice(0,20);}catch{return [];}
+  try{return (JSON.parse(localStorage.getItem(ruleKey())||'[]')).filter(r=>r?.status==='approved'&&['both','conversation','coTeacher'].includes(r.appliesTo)).slice(0,20);}catch{return [];}
  }
  function renderChazRules(){
   const root=el('chazRulesList');root.replaceChildren();const records=readChazRules();
@@ -233,7 +237,7 @@
    const item=document.createElement('article'),title=document.createElement('strong'),p=document.createElement('p'),remove=document.createElement('button');
    title.textContent=(r.appliesTo==='both'?'Both roles':r.appliesTo==='conversation'?'Conversation partner':'Teacher')+' · '+r.context;
    p.textContent=r.response;remove.type='button';remove.className='secondary';remove.textContent='Remove rule';
-   remove.onclick=()=>{try{localStorage.setItem(CHAZ_RULE_KEY,JSON.stringify(readChazRules().filter(x=>x.id!==r.id)));renderChazRules();el('chazTrainStatus').textContent='Rule removed.';}catch{el('chazTrainStatus').textContent='Could not remove rule.';}};
+   remove.onclick=()=>{try{localStorage.setItem(ruleKey(),JSON.stringify(readChazRules().filter(x=>x.id!==r.id)));renderChazRules();el('chazTrainStatus').textContent='Rule removed.';}catch{el('chazTrainStatus').textContent='Could not remove rule.';}};
    item.append(title,p,remove);root.append(item);
   }
  }
@@ -243,7 +247,7 @@
   if(!context||!response){el('chazTrainStatus').textContent='Enter the situation and preferred response.';return;}
   if(!confirm('Save this rule for Chaz’s future turns on this browser?'))return;
   const r={id:globalThis.crypto?.randomUUID?.()||'chaz-'+Date.now(),status:'approved',context:context.slice(0,400),signal:'Relevant conversational or teaching situation',response:response.slice(0,700),appliesTo};
-  try{localStorage.setItem(CHAZ_RULE_KEY,JSON.stringify([r,...readChazRules()].slice(0,20)));el('chazTrainContext').value='';el('chazTrainResponse').value='';el('chazTrainStatus').textContent='Approved. Chaz will use this rule from his next reply.';renderChazRules();}catch{el('chazTrainStatus').textContent='Could not save this rule.';}
+  try{localStorage.setItem(ruleKey(),JSON.stringify([r,...readChazRules()].slice(0,20)));el('chazTrainContext').value='';el('chazTrainResponse').value='';el('chazTrainStatus').textContent='Approved. Chaz will use this rule from his next reply.';renderChazRules();}catch{el('chazTrainStatus').textContent='Could not save this rule.';}
  };
  function readApproved(){
   if(!el('chazUseApproved').checked)return [];
@@ -352,6 +356,6 @@
  el('kostyaEndClip').onclick=()=>finishClip();
  el('kostyaCancelClip').onclick=()=>finishClip(true);
  window.addEventListener('pagehide',()=>{if(bot)void remove();});
- window.classroomKostya={sync,remove,displayState:()=>!bot?null:phase==='speaking'?'Speaking':phase==='thinking'?'Thinking':phase==='transcribing'?'Listening':voiceOn?'Listening':phase==='connecting'?'Joining':'Ready'};
+ window.classroomKostya={sync,remove,teacherName,displayState:()=>!bot?null:phase==='speaking'?'Speaking':phase==='thinking'?'Thinking':phase==='transcribing'?'Listening':voiceOn?'Listening':phase==='connecting'?'Joining':'Ready'};
  sync();
 })();

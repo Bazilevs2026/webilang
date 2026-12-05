@@ -22,7 +22,7 @@
   el('wlInvite').classList.toggle('hidden',!teacher);
   el('wlChaz').classList.toggle('hidden',!teacher);el('wlMaterials').classList.toggle('hidden',!teacher);
   el('wlRecord').classList.toggle('hidden',!recordedRoom);
-  el('wlLiveLabel').textContent=joined?'Live':'Ready';
+  el('wlLiveLabel').textContent=joined?'Live':'Ready';if(!joined)el('wlParticipantCount').textContent='';
   if(joined&&!wasJoined){closeNative();if(current==='invite')open('');}
   if(!joined&&wasJoined)open('');
   wasJoined=joined;
@@ -30,7 +30,7 @@
   el('wlRecordingBadge').classList.toggle('hidden',!rec);
   el('wlRecordingBadge').textContent=recordingState==='RECORDING'?'● Recording':recordingState==='PAUSED'?'Ⅱ Recording paused'+(transcriptEnabled?' · transcript on':''):transcriptEnabled?'Transcript on':'';
   const s=window.classroomKostya?.displayState?.();
-  el('wlChazIndicator').classList.toggle('hidden',!s||!joined);if(s)el('wlChazIndicator').textContent='Chaz · '+s;
+  el('wlChazIndicator').classList.toggle('hidden',!s||!joined);if(s)el('wlChazIndicator').textContent=(window.classroomKostya?.teacherName?.()||'AI teacher')+' · '+s;
   if(!teacher&&['invite','chaz','materials'].includes(current))open('');
   if(current==='record'&&!recordedRoom)open('');
  }

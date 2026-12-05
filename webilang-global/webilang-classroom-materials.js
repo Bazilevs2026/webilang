@@ -42,11 +42,14 @@
   el('lessonStage').classList.toggle('hidden',!open);el('room').classList.toggle('material-open',open);window.classroomLayout?.materialChanged(open);
   el('lessonNav').classList.toggle('hidden',!host());el('lessonStudentInfo').classList.toggle('hidden',host());
   if(!open){if(frame.hasAttribute('src')){detachObserver();frame.removeAttribute('src');loaded=false;}return;}
+  const page=state.kind==='page';
+  el('lessonPrev').classList.toggle('hidden',page);el('lessonNext').classList.toggle('hidden',page);el('lessonSection').classList.toggle('hidden',page);
+  if(page){const p=M.pages.find(x=>x.id===state.page);el('lessonMaterialTitle').textContent=p.title;el('lessonSlide').classList.add('hidden');frame.classList.remove('hidden');if(frame.getAttribute('src')!==p.path){detachObserver();loaded=false;frame.src=p.path;}el('lessonClose').disabled=busy;return;}
   const module=state.kind==='module';
   el('lessonSlide').classList.toggle('hidden',module);frame.classList.toggle('hidden',!module);
   if(module){
    el('lessonMaterialTitle').textContent='Jobs & Money A2 · '+M.sections.find(x=>x.id===state.section).title;
-   if(!frame.hasAttribute('src'))frame.src='/jobs/a2/index.html';else selectModuleTab();
+   if(frame.getAttribute('src')!=='/jobs/a2/index.html'){detachObserver();loaded=false;frame.src='/jobs/a2/index.html';}else selectModuleTab();
   }else{
    const slide=M.slides[state.slide];el('lessonMaterialTitle').textContent='Presentation · '+(state.slide+1)+' / '+M.slides.length;
    const root=el('lessonSlide');root.replaceChildren();const small=document.createElement('small'),h=document.createElement('h2');small.textContent=slide.kicker;h.textContent=slide.title;root.append(small,h);for(const line of slide.lines){const p=document.createElement('p');p.textContent=line;root.append(p);}
@@ -57,7 +60,7 @@
  function sync(){
   const h=host();el('lessonControls').classList.toggle('hidden',!h);
   el('lessonTakeover').disabled=!el('lessonAI').checked;
-  el('lessonModule').disabled=busy||!h;el('lessonPresentation').disabled=busy||!h;
+  el('lessonModule').disabled=busy||!h;el('lessonPresentation').disabled=busy||!h;document.querySelectorAll('[data-material-page]').forEach(b=>b.disabled=busy||!h);
   if(!connected()){if(state.kind!=='closed')reset();return;}
   if(h){const key=sharePeers().map(p=>p.userId||p.id).sort().join('|');if(key!==peersKey){peersKey=key;clearTimeout(replayTimer);if(state.kind!=='closed')replayTimer=setTimeout(()=>{if(host()&&!busy)void publish(state,true);},900);}}
  }
@@ -91,7 +94,11 @@
  el('lessonPrev').onclick=()=>manual({action:'previous_page'});el('lessonNext').onclick=()=>manual({action:'next_page'});
  el('lessonClose').onclick=()=>manual({action:'close_materials'});
  el('lessonSection').onchange=()=>manual(state.kind==='slides'?{action:'go_to_slide',slide:Number(el('lessonSection').value)}:{action:'open_section',section:el('lessonSection').value});
- el('lessonAI').onchange=()=>{sync();say(el('lessonAI').checked?'Chaz can navigate shared materials.':'You control the materials.');};
+ el('lessonAI').onchange=()=>{sync();say(el('lessonAI').checked?'AI teacher can navigate Jobs & Money.':'You control the materials.');};
  el('lessonTakeover').onclick=()=>{el('lessonAI').checked=false;sync();say('You control the materials.');};
- window.classroomMaterials={sync,reset,receive,aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked,materialState:{...state}}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy)return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
+ const root=el('wlOtherMaterials');for(const p of M.pages){const b=document.createElement('button'),sub=document.createElement('span');b.type='button';b.className='wl-material-card';b.dataset.materialPage=p.id;b.textContent=p.title;sub.textContent=p.level;b.append(sub);b.onclick=()=>manual({action:'open_page',page:p.id});root.append(b);}
+ el('wlMaterialSearch').oninput=()=>{const q=el('wlMaterialSearch').value.toLowerCase().trim();for(const b of [el('lessonModule'),el('lessonPresentation'),...root.querySelectorAll('button')])b.classList.toggle('hidden',!b.textContent.toLowerCase().includes(q));};
+ el('wlOpenUrl').onclick=()=>{try{const u=new URL(el('wlMaterialUrl').value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error();window.open(u.href,'_blank','noopener,noreferrer');}catch{say('Enter a valid http or https address.');}};
+ el('wlOpenFile').onclick=()=>{const f=el('wlMaterialFile').files?.[0];if(!f){say('Choose a file first.');return;}const url=URL.createObjectURL(f);if(/^(application\/pdf|image\/|video\/|audio\/)/.test(f.type))window.open(url,'_blank','noopener,noreferrer');else{const a=document.createElement('a');a.href=url;a.download=f.name;a.click();say('Open the file in its application, then share your screen.');}setTimeout(()=>URL.revokeObjectURL(url),120000);};
+ window.classroomMaterials={sync,reset,receive,aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked&&state.kind!=='page',materialState:{...state}}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy||state.kind==='page')return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
 })();

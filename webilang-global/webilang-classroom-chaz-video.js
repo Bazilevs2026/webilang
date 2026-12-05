@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 // A real canvas video track published by the AI participant, not a local-only picture.
-export async function createChazVideo(isSpeaking){
+export async function createChazVideo(isSpeaking,teacher='chaz'){
+ const model=['chaz','kostya','nova'].includes(teacher)?teacher:'chaz';
  const scene=new THREE.Scene();scene.background=new THREE.Color(0xdce7df);
  const WIDTH=640,HEIGHT=360;
  const camera=new THREE.PerspectiveCamera(34,WIDTH/HEIGHT,.05,100);
@@ -26,7 +27,7 @@ export async function createChazVideo(isSpeaking){
    scene.background=background;
   }catch(e){console.warn('Chaz interior unavailable; using neutral background.',e);}
   const loader=new GLTFLoader();loader.register(parser=>new VRMLoaderPlugin(parser));
-  const gltf=await loader.loadAsync('/avatar-lab/models/chaz.vrm');
+  const gltf=await loader.loadAsync('/avatar-lab/models/'+model+'.vrm');
   vrm=gltf.userData.vrm;if(!vrm)throw Error('Chaz model unavailable.');
   VRMUtils.rotateVRM0(vrm);scene.add(vrm.scene);
   const hum=vrm.humanoid;
