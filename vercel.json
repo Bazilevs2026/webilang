@@ -2,6 +2,9 @@
   "functions": {
     "api/feedback.js": {
       "maxDuration": 30
+    },
+    "api/webilang-rtk.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
