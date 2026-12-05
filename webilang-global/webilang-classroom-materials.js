@@ -22,7 +22,16 @@
   loaded=false;detachObserver();
   try{
    if(frame.contentWindow.location.origin!==location.origin||frame.contentWindow.location.pathname!=='/jobs/a2/index.html')return;
-   loaded=true;selectModuleTab();
+   loaded=true;
+   const doc=frame.contentDocument,style=doc.createElement('style');style.textContent='.jfloat, #jCoachFrameHost, [data-tab="mywords"], [data-tab="mygrammar"]{display:none!important}';doc.head.append(style);
+   // Direct teacher tab navigation uses the same validated classroom broadcast as the toolbar.
+   doc.addEventListener('click',e=>{
+    const tab=e.target.closest?.('button[data-tab]');if(!tab||applying)return;
+    const id=tab.dataset.tab;if(!M.sections.some(x=>x.id===id)){e.preventDefault();e.stopImmediatePropagation();return;}
+    if(!host()||busy){e.preventDefault();e.stopImmediatePropagation();return;}
+    e.preventDefault();e.stopImmediatePropagation();if(id!==state.section)manual({action:'open_section',section:id});
+   },true);
+   selectModuleTab();
    // Only the shared section is synchronized. Exercise answers remain local; no DOM text is sent.
    const nav=frame.contentDocument.querySelector('header nav');
    if(nav){navObserver=new MutationObserver(()=>{if(applying||state.kind!=='module')return;clearTimeout(followTimer);followTimer=setTimeout(selectModuleTab,120);});navObserver.observe(nav,{subtree:true,attributes:true,attributeFilter:['class'],childList:true});}
@@ -30,7 +39,7 @@
  });
  function render(){
   const open=state.kind!=='closed'&&connected();
-  el('lessonStage').classList.toggle('hidden',!open);el('room').classList.toggle('material-open',open);
+  el('lessonStage').classList.toggle('hidden',!open);el('room').classList.toggle('material-open',open);window.classroomLayout?.materialChanged(open);
   el('lessonNav').classList.toggle('hidden',!host());el('lessonStudentInfo').classList.toggle('hidden',host());
   if(!open){if(frame.hasAttribute('src')){detachObserver();frame.removeAttribute('src');loaded=false;}return;}
   const module=state.kind==='module';

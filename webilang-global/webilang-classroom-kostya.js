@@ -352,6 +352,6 @@
  el('kostyaEndClip').onclick=()=>finishClip();
  el('kostyaCancelClip').onclick=()=>finishClip(true);
  window.addEventListener('pagehide',()=>{if(bot)void remove();});
- window.classroomKostya={sync,remove};
+ window.classroomKostya={sync,remove,displayState:()=>!bot?null:phase==='speaking'?'Speaking':phase==='thinking'?'Thinking':phase==='transcribing'?'Listening':voiceOn?'Listening':phase==='connecting'?'Joining':'Ready'};
  sync();
 })();
