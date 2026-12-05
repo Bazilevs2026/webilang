@@ -50,7 +50,7 @@ function signResume(meetingId,hostId,ownerId,invite){
 // Guard against a cached/old character name leaking into self-introductions.
 function normalizeChazIdentity(text,teacher='chaz'){
  if(teacher!=='chaz'){const p=teacher==='nova'?['Nova','Нова']:['Kostya','Костя'];return String(text).replace(/(\b(?:I\s*am|I['’]m|my name is|call me)\s+)(?:Chaz|Kostya|Nova|Konstantin)\b/gi,'$1'+p[0]).replace(/((?:меня зовут|моё имя|мое имя|я)\s+)(?:Чаз|Костя|Нова|Константин|Chaz|Kostya|Nova)(?=$|[\s,.!?;:—–])/giu,'$1'+p[1]);}
- return String(text).replace(/(\b(?:I\s*am|I['’]m|my name is|call me)\s+)(?:Kostya|Konstantin)\b/gi,'$1Chaz')
+ return String(text).replace(/(\b(?:I\s*am|I['’]m|my name is|call me)\s+)(?:Kostya|Konstantin|Nova)\b/gi,'$1Chaz')
  .replace(/((?:меня зовут|моё имя|мое имя|я)\s+)(?:Костя|Константин|Kostya|Konstantin)(?=$|[\s,.!?;:—–])/giu,'$1Чаз');
 }
 function safeName(name) {

@@ -7,7 +7,7 @@
  const pedagogy=window.WebilangClassroomPedagogy;
  const profiles={chaz:{name:'Chaz',language:'en'},kostya:{name:'Kostya',language:'en'},nova:{name:'Nova',language:'en'}};let selected='chaz';const teacherName=()=>profiles[selected].name;
  function ruleKey(){return 'webilang.'+selected+'.approved.v1';}
- function selectTeacher(id){if(phase!=='idle'||!profiles[id])return;selected=id;el('wlSelectedTeacher').textContent=teacherName()+' · AI';el('kostyaInvite').textContent='Invite '+teacherName();el('kostyaRemove').textContent='Remove '+teacherName();el('kostyaPrompt').placeholder='Ask '+teacherName()+'…';el('kostyaAsk').textContent='Send to '+teacherName();el('kostyaLanguage').value=profiles[id].language;status('Invite Chaz to join.');sync();}
+ function selectTeacher(id){if(phase!=='idle'||!profiles[id])return;selected=id;el('wlSelectedTeacher').textContent=teacherName()+' · AI';el('kostyaInvite').textContent='Invite '+teacherName();el('kostyaRemove').textContent='Remove '+teacherName();el('kostyaPrompt').placeholder='Ask '+teacherName()+'…';el('kostyaAsk').textContent='Send to '+teacherName();el('kostyaLanguage').value=profiles[id].language;el('chazTrainContext').value='';el('chazTrainResponse').value='';el('chazTrainStatus').textContent='Only approved rules are saved on this browser.';renderChazRules();status('Invite Chaz to join.');sync();}
  document.querySelectorAll('[data-teacher]').forEach(b=>b.onclick=()=>selectTeacher(b.dataset.teacher));
  const host=()=>!guest&&teacherReady&&api?.self?.roomState==='joined';
  const botJoined=()=>bot?.self?.roomState==='joined';
@@ -245,9 +245,9 @@
  el('chazTrainSave').onclick=()=>{
   const context=el('chazTrainContext').value.trim(),response=el('chazTrainResponse').value.trim(),appliesTo=el('chazTrainRole').value;
   if(!context||!response){el('chazTrainStatus').textContent='Enter the situation and preferred response.';return;}
-  if(!confirm('Save this rule for Chaz’s future turns on this browser?'))return;
+  if(!confirm('Save this rule for '+teacherName()+'’s future turns on this browser?'))return;
   const r={id:globalThis.crypto?.randomUUID?.()||'chaz-'+Date.now(),status:'approved',context:context.slice(0,400),signal:'Relevant conversational or teaching situation',response:response.slice(0,700),appliesTo};
-  try{localStorage.setItem(ruleKey(),JSON.stringify([r,...readChazRules()].slice(0,20)));el('chazTrainContext').value='';el('chazTrainResponse').value='';el('chazTrainStatus').textContent='Approved. Chaz will use this rule from his next reply.';renderChazRules();}catch{el('chazTrainStatus').textContent='Could not save this rule.';}
+  try{localStorage.setItem(ruleKey(),JSON.stringify([r,...readChazRules()].slice(0,20)));el('chazTrainContext').value='';el('chazTrainResponse').value='';el('chazTrainStatus').textContent='Approved. '+teacherName()+' will use this rule from the next reply.';renderChazRules();}catch{el('chazTrainStatus').textContent='Could not save this rule.';}
  };
  function readApproved(){
   if(!el('chazUseApproved').checked)return [];

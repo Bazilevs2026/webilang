@@ -22,7 +22,7 @@
   el('wlInvite').classList.toggle('hidden',!teacher);
   el('wlChaz').classList.toggle('hidden',!teacher);el('wlMaterials').classList.toggle('hidden',!teacher);
   el('wlRecord').classList.toggle('hidden',!recordedRoom);
-  el('wlLiveLabel').textContent=joined?'Live':'Ready';if(!joined)el('wlParticipantCount').textContent='';
+  el('wlLiveLabel').textContent=joined?'Live':'Ready';if(joined)el('newRoom').classList.add('hidden');if(!joined)el('wlParticipantCount').textContent='';
   if(joined&&!wasJoined){closeNative();if(current==='invite')open('');}
   if(!joined&&wasJoined)open('');
   wasJoined=joined;
