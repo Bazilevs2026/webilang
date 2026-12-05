@@ -148,7 +148,7 @@
    const buffer=await ctx.decodeAudioData(audio.bytes);
    if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
    if(!host()||!botJoined())throw Error('Chaz is no longer connected.');
-   const s=ctx.createBufferSource();s.buffer=slowSpeech(buffer,.92);s.connect(out);source=s;phase='speaking';
+   const s=ctx.createBufferSource();s.buffer=selected==='kostya'?buffer:slowSpeech(buffer,.92);s.connect(out);source=s;phase='speaking';
    if(!opening)history.push({role:'user',content:message});history.push({role:'assistant',content:r.reply});history=history.slice(-20);
    s.onended=()=>{if(source===s){source=null;try{s.disconnect()}catch{}phase='ready';autoTurnEpoch=null;armQuestion(r.reply);status('Chaz is ready for the next question.'+avatarNotice);sync();scheduleVoice(25);}};
    s.start();if(opening){greeted=true;warmupTotal=Number(el('wlWarmupLength').value)||0;warmupRemaining=warmupTotal;greetingPending=true;}else if(followup){warmupRemaining=Math.max(0,warmupTurn-1);greetingPending=warmupTurn>0;}updateWarmup();status('Chaz is speaking…');sync();

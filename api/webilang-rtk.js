@@ -312,20 +312,24 @@ module.exports = async function handler(req, res) {
       }
       const speech=normalizeChazIdentity(String(body.text||'').trim().slice(0,550),character);
       if(!speech)return res.status(400).json({error:'No speech text.'});
-      // Reuse the configured English Kostya Qwen TTS voice. Fall back explicitly to Cedar.
+      // Kostya uses the exact cloned TTS profile configured for Happiness dictation.
+      // Do not substitute another avatar's voice. Preserve Chaz and Nova's existing routing.
       const qkey=process.env.ALIBABA_QWEN_API_KEY||process.env.DASHSCOPE_API_KEY,clone=process.env.WEBILANG_KOSTYA_TTS_CLONE_ID,workspace=process.env.ALIBABA_QWEN_WORKSPACE_ID;
-      if(character!=='nova'&&language==='en'&&qkey&&clone&&/^ws-[a-zA-Z0-9]+$/.test(workspace||'')){
+      const originalKostya=character==='kostya';
+      const cloneConfigured=!!(qkey&&clone&&/^ws-[a-zA-Z0-9]+$/.test(workspace||''));
+      if(originalKostya&&!cloneConfigured)return res.status(503).json({error:'Kostya’s original Qwen voice is not configured. Please check the existing Kostya TTS clone settings.'});
+      if((originalKostya||character==='chaz'&&language==='en')&&cloneConfigured){
         try{
           const model=process.env.WEBILANG_KOSTYA_TTS_MODEL||'qwen-audio-3.1-tts-flash';
           if(!/^qwen-audio-3\.[01]-tts-(flash|plus)$/.test(model))throw Error('Invalid voice model');
-          const q=await fetch('https://'+workspace+'.ap-southeast-1.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer',{method:'POST',headers:{Authorization:'Bearer '+qkey,'Content-Type':'application/json'},body:JSON.stringify({model,input:{text:speech,voice:clone,format:'mp3',language_hints:['en']}}),signal:AbortSignal.timeout(12000)});
+          const q=await fetch('https://'+workspace+'.ap-southeast-1.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer',{method:'POST',headers:{Authorization:'Bearer '+qkey,'Content-Type':'application/json'},body:JSON.stringify({model,input:{text:speech,voice:clone,format:'mp3',language_hints:[originalKostya?language:'en']}}),signal:AbortSignal.timeout(originalKostya?25000:12000)});
           const d=await q.json();if(!q.ok||d.code)throw Error('Qwen voice unavailable');
           const url=new URL(d.output?.audio?.url||d.output?.audio_url||d.output?.audio?.audio_url||'');
           if(!['https:','http:'].includes(url.protocol)||!/(^|\.)aliyuncs\.com$|(^|\.)alibabacloud\.com$/.test(url.hostname))throw Error('Unexpected voice URL');
-          const f=await fetch(url,{signal:AbortSignal.timeout(8000),redirect:'error'});if(!f.ok)throw Error('Voice download unavailable');
+          const f=await fetch(url,{signal:AbortSignal.timeout(originalKostya?10000:8000),redirect:'error'});if(!f.ok)throw Error('Voice download unavailable');
           const bytes=Buffer.from(await f.arrayBuffer());if(!bytes.length||bytes.length>3000000)throw Error('Invalid voice file');
-          res.setHeader('X-Webilang-Voice','Kostya clone');res.setHeader('Content-Type','audio/mpeg');return res.status(200).end(bytes);
-        }catch(e){console.warn('Classroom Kostya Qwen fallback:',String(e.message||e).slice(0,100));}
+          res.setHeader('X-Webilang-Voice','Kostya clone');res.setHeader('Content-Type',originalKostya&&bytes.subarray(0,4).toString()==='RIFF'?'audio/wav':'audio/mpeg');return res.status(200).end(bytes);
+        }catch(e){console.warn('Classroom Qwen voice:',String(e.message||e).slice(0,100));if(originalKostya)return res.status(502).json({error:'Kostya’s original Qwen voice is temporarily unavailable. Please try again.'});}
       }
       const t=await fetch('https://api.openai.com/v1/audio/speech',{method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:'gpt-4o-mini-tts',voice:character==='nova'?'coral':'cedar',input:speech,instructions:'Speak naturally and clearly as a friendly language teacher in '+(language==='ru'?'Russian':'English')+'.',response_format:'mp3'}),signal:AbortSignal.timeout(15000)});
       if(!t.ok)return res.status(502).json({error:'Chaz voice unavailable (HTTP '+t.status+').'});
