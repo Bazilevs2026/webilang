@@ -18,6 +18,7 @@
  function sync(joined){
   joined=!!joined;const teacher=!guest&&teacherReady;
   el('wlToolbar').classList.toggle('hidden',!joined);
+  const sharing=joined&&api?.self?.screenShareEnabled===true;el('shareScreen').classList.toggle('hidden',sharing);el('stopShare').classList.toggle('hidden',!sharing);
   el('wlInvite').classList.toggle('hidden',!teacher);
   el('wlChaz').classList.toggle('hidden',!teacher);el('wlMaterials').classList.toggle('hidden',!teacher);
   el('wlRecord').classList.toggle('hidden',!recordedRoom);
@@ -40,4 +41,5 @@
  }
  function reset(){open('');wasJoined=false;wasMaterial=false;el('wlToolbar').classList.add('hidden');el('wlChazIndicator').classList.add('hidden');el('wlRecordingBadge').classList.add('hidden');}
  window.classroomLayout={sync,reset,materialChanged};
+ sync(false);
 })();
