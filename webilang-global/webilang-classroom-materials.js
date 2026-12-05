@@ -34,7 +34,7 @@
  }
  function detachObserver(){navObserver?.disconnect();navObserver=null;clearTimeout(followTimer);}
  frame.addEventListener('load',()=>{
-  loaded=false;detachObserver();
+  loaded=false;detachObserver();window.classroomFollow?.frameLoaded();
   try{
    const happiness=happinessDoc();
    if(happiness){
@@ -63,7 +63,7 @@
  });
  function render(){
   const open=state.kind!=='closed'&&connected();
-  el('lessonStage').classList.toggle('hidden',!open);el('room').classList.toggle('material-open',open);window.classroomLayout?.materialChanged(open);
+  el('lessonStage').classList.toggle('hidden',!open);el('room').classList.toggle('material-open',open);window.classroomLayout?.materialChanged(open);window.classroomFollow?.materialChanged(M.normalize(state));
   el('lessonNav').classList.toggle('hidden',!host());el('lessonStudentInfo').classList.toggle('hidden',host());
   if(!open){if(frame.hasAttribute('src')){detachObserver();frame.removeAttribute('src');loaded=false;}return;}
   const page=state.kind==='page',happiness=page&&state.page==='happiness';
@@ -125,5 +125,5 @@
  el('wlMaterialSearch').oninput=()=>{const q=el('wlMaterialSearch').value.toLowerCase().trim();for(const b of [el('lessonModule'),el('lessonPresentation'),...root.querySelectorAll('button')])b.classList.toggle('hidden',!b.textContent.toLowerCase().includes(q));};
  el('wlOpenUrl').onclick=()=>{try{const u=new URL(el('wlMaterialUrl').value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error();window.open(u.href,'_blank','noopener,noreferrer');}catch{say('Enter a valid http or https address.');}};
  el('wlOpenFile').onclick=()=>{const f=el('wlMaterialFile').files?.[0];if(!f){say('Choose a file first.');return;}const url=URL.createObjectURL(f);if(/^(application\/pdf|image\/|video\/|audio\/)/.test(f.type))window.open(url,'_blank','noopener,noreferrer');else{const a=document.createElement('a');a.href=url;a.download=f.name;a.click();say('Open the file in its application, then share your screen.');}setTimeout(()=>URL.revokeObjectURL(url),120000);};
- window.classroomMaterials={sync,reset,receive,currentTopic:()=>state.kind==='page'?M.pages.find(p=>p.id===state.page).title:state.kind==='module'||state.kind==='slides'?'Jobs & Money':'',aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked&&(state.kind!=='page'||state.page==='happiness'),materialState:{...state},discussionPrompt:currentPrompt()}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy||(state.kind==='page'&&state.page!=='happiness'))return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
+ window.classroomMaterials={sync,reset,receive,viewState:()=>M.normalize(state),currentTopic:()=>state.kind==='page'?M.pages.find(p=>p.id===state.page).title:state.kind==='module'||state.kind==='slides'?'Jobs & Money':'',aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked&&(state.kind!=='page'||state.page==='happiness'),materialState:{...state},discussionPrompt:currentPrompt()}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy||(state.kind==='page'&&state.page!=='happiness'))return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
 })();
