@@ -8,7 +8,7 @@
  const connected=()=>api?.self?.roomState==='joined';
  const frame=el('lessonFrame');
  function say(t){el('lessonControlStatus').textContent=t;}
- function updateSelect(){const select=el('lessonSection');select.replaceChildren();if(state.kind==='slides'){M.slides.forEach((s,i)=>select.append(new Option((i+1)+' · '+s.title,String(i+1))));select.value=String(state.slide+1);}else{M.sections.forEach(x=>select.append(new Option(x.title,x.id)));select.value=state.section;}}
+ function updateSelect(){const select=el('lessonSection');select.replaceChildren();if(state.kind==='page'&&state.page==='happiness'){M.happinessSections.forEach(x=>select.append(new Option(x.title,x.id)));select.value=state.pageSection||'read';}else if(state.kind==='slides'){M.slides.forEach((s,i)=>select.append(new Option((i+1)+' · '+s.title,String(i+1))));select.value=String(state.slide+1);}else{M.sections.forEach(x=>select.append(new Option(x.title,x.id)));select.value=state.section;}}
  function selectModuleTab(){
   if(!loaded||state.kind!=='module')return;
   try{
@@ -17,10 +17,34 @@
    if(tab&&!tab.classList.contains('active')){applying=true;try{tab.click();}finally{applying=false;}}
   }catch(e){say('Unable to open the selected module section.');}
  }
+ function happinessDoc(){
+  if(state.kind!=='page'||state.page!=='happiness')return null;
+  try{const u=frame.contentWindow.location;if(u.origin!==location.origin||!['/happiness-c1/','/happiness-c1/index.html'].includes(u.pathname))return null;return frame.contentDocument;}catch{return null;}
+ }
+ function selectHappinessTab(){
+  const doc=happinessDoc();if(!doc)return;
+  const id=state.pageSection||'read',tab=doc.querySelector('.nav button[data-go="'+id+'"]');
+  if(tab&&!doc.getElementById(id)?.classList.contains('active')){applying=true;try{tab.click();}finally{applying=false;}}
+ }
+ function currentPrompt(){
+  const doc=happinessDoc();
+  if(!doc||state.pageSection!=='speaking')return '';
+  const t=doc.getElementById('prompt')?.textContent?.trim()||'';
+  return M.happinessPrompts.includes(t)?t:'';
+ }
  function detachObserver(){navObserver?.disconnect();navObserver=null;clearTimeout(followTimer);}
  frame.addEventListener('load',()=>{
   loaded=false;detachObserver();
   try{
+   const happiness=happinessDoc();
+   if(happiness){
+    loaded=true;happiness.addEventListener('click',e=>{
+     const tab=e.target.closest?.('button[data-go]');if(!tab||applying)return;const id=tab.dataset.go;
+     if(!M.happinessSections.some(x=>x.id===id))return;
+     e.preventDefault();e.stopImmediatePropagation();
+     if(host()&&!busy&&id!==state.pageSection)manual({action:'open_page_section',pageSection:id});
+    },true);selectHappinessTab();return;
+   }
    if(frame.contentWindow.location.origin!==location.origin||frame.contentWindow.location.pathname!=='/jobs/a2/index.html')return;
    loaded=true;
    const doc=frame.contentDocument,style=doc.createElement('style');style.textContent='.jfloat, #jCoachFrameHost, [data-tab="mywords"], [data-tab="mygrammar"]{display:none!important}';doc.head.append(style);
@@ -42,9 +66,10 @@
   el('lessonStage').classList.toggle('hidden',!open);el('room').classList.toggle('material-open',open);window.classroomLayout?.materialChanged(open);
   el('lessonNav').classList.toggle('hidden',!host());el('lessonStudentInfo').classList.toggle('hidden',host());
   if(!open){if(frame.hasAttribute('src')){detachObserver();frame.removeAttribute('src');loaded=false;}return;}
-  const page=state.kind==='page';
-  el('lessonPrev').classList.toggle('hidden',page);el('lessonNext').classList.toggle('hidden',page);el('lessonSection').classList.toggle('hidden',page);
-  if(page){const p=M.pages.find(x=>x.id===state.page);el('lessonMaterialTitle').textContent=p.title;el('lessonSlide').classList.add('hidden');frame.classList.remove('hidden');if(frame.getAttribute('src')!==p.path){detachObserver();loaded=false;frame.src=p.path;}el('lessonClose').disabled=busy;return;}
+  const page=state.kind==='page',happiness=page&&state.page==='happiness';
+  el('lessonPrev').classList.toggle('hidden',page&&!happiness);el('lessonNext').classList.toggle('hidden',page&&!happiness);el('lessonSection').classList.toggle('hidden',page&&!happiness);
+  if(page){const p=M.pages.find(x=>x.id===state.page),section=happiness?M.happinessSections.find(x=>x.id===(state.pageSection||'read')):null;el('lessonMaterialTitle').textContent=p.title+(section?' · '+section.title:'');el('lessonSlide').classList.add('hidden');frame.classList.remove('hidden');if(frame.getAttribute('src')!==p.path){detachObserver();loaded=false;frame.src=p.path;}else if(happiness)selectHappinessTab();el('lessonClose').disabled=busy;
+   if(happiness){updateSelect();const i=M.happinessSections.indexOf(section);el('lessonPrev').disabled=busy||i===0;el('lessonNext').disabled=busy||i===M.happinessSections.length-1;el('lessonSection').disabled=busy;}return;}
   const module=state.kind==='module';
   el('lessonSlide').classList.toggle('hidden',module);frame.classList.toggle('hidden',!module);
   if(module){
@@ -93,12 +118,12 @@
  el('lessonPresentation').onclick=()=>manual({action:'show_presentation',slide:1});
  el('lessonPrev').onclick=()=>manual({action:'previous_page'});el('lessonNext').onclick=()=>manual({action:'next_page'});
  el('lessonClose').onclick=()=>manual({action:'close_materials'});
- el('lessonSection').onchange=()=>manual(state.kind==='slides'?{action:'go_to_slide',slide:Number(el('lessonSection').value)}:{action:'open_section',section:el('lessonSection').value});
- el('lessonAI').onchange=()=>{sync();say(el('lessonAI').checked?'AI teacher can navigate Jobs & Money.':'You control the materials.');};
+ el('lessonSection').onchange=()=>manual(state.kind==='slides'?{action:'go_to_slide',slide:Number(el('lessonSection').value)}:state.kind==='page'&&state.page==='happiness'?{action:'open_page_section',pageSection:el('lessonSection').value}:{action:'open_section',section:el('lessonSection').value});
+ el('lessonAI').onchange=()=>{sync();say(el('lessonAI').checked?'AI teacher can navigate Jobs & Money and Happiness.':'You control the materials.');};
  el('lessonTakeover').onclick=()=>{el('lessonAI').checked=false;sync();say('You control the materials.');};
  const root=el('wlOtherMaterials');for(const p of M.pages){const b=document.createElement('button'),sub=document.createElement('span');b.type='button';b.className='wl-material-card';b.dataset.materialPage=p.id;b.textContent=p.title;sub.textContent=p.level;b.append(sub);b.onclick=()=>manual({action:'open_page',page:p.id});root.append(b);}
  el('wlMaterialSearch').oninput=()=>{const q=el('wlMaterialSearch').value.toLowerCase().trim();for(const b of [el('lessonModule'),el('lessonPresentation'),...root.querySelectorAll('button')])b.classList.toggle('hidden',!b.textContent.toLowerCase().includes(q));};
  el('wlOpenUrl').onclick=()=>{try{const u=new URL(el('wlMaterialUrl').value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error();window.open(u.href,'_blank','noopener,noreferrer');}catch{say('Enter a valid http or https address.');}};
  el('wlOpenFile').onclick=()=>{const f=el('wlMaterialFile').files?.[0];if(!f){say('Choose a file first.');return;}const url=URL.createObjectURL(f);if(/^(application\/pdf|image\/|video\/|audio\/)/.test(f.type))window.open(url,'_blank','noopener,noreferrer');else{const a=document.createElement('a');a.href=url;a.download=f.name;a.click();say('Open the file in its application, then share your screen.');}setTimeout(()=>URL.revokeObjectURL(url),120000);};
- window.classroomMaterials={sync,reset,receive,aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked&&state.kind!=='page',materialState:{...state}}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy||state.kind==='page')return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
+ window.classroomMaterials={sync,reset,receive,currentTopic:()=>state.kind==='page'?M.pages.find(p=>p.id===state.page).title:state.kind==='module'||state.kind==='slides'?'Jobs & Money':'',aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked&&(state.kind!=='page'||state.page==='happiness'),materialState:{...state},discussionPrompt:currentPrompt()}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy||(state.kind==='page'&&state.page!=='happiness'))return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
 })();
