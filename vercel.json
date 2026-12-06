@@ -5,6 +5,9 @@
     },
     "api/webilang-rtk.js": {
       "maxDuration": 60
+    },
+    "api/artlab-stock-practice.js": {
+      "maxDuration": 45
     }
   },
   "rewrites": [

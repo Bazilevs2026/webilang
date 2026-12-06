@@ -29,6 +29,39 @@ export default async function handler(req, res) {
     const p=pattern.toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ');
     if(isLetMe)return letMePractice();
     const q=(stage,prompt,answer,options=[],hint='Focus on the grammar structure.')=>({stage,prompt,answer,options,hint});
+    if(/\bcomparatives?\b|\bbetter than\b/.test(p)&&!/\bsuperlatives?\b|\bcomparative adverbs?\b|\bthe more\b/.test(p)) return [
+      q('recognize','Choose the correct comparative sentence about two paintings.','This painting is more colourful than that one.',['This painting is colourfuller than that one.','This painting is more colourful than that one.','This painting is most colourful than that one.'],'Use more + colourful + than.'),
+      q('recognize','Which sentence correctly compares two exhibitions using good?','The new exhibition is better than the old one.',['The new exhibition is more better than the old one.','The new exhibition is gooder than the old one.','The new exhibition is better than the old one.'],'Good has the irregular comparative better.'),
+      q('retrieve','Complete with ONE word: This gallery is ___ (small) than the museum.','smaller',[],'Add -er to small.'),
+      q('retrieve','Complete with ONE word: Her second painting is ___ (good) than her first.','better',[],'Use the irregular comparative of good.'),
+      q('produce','Compare two games, films or paintings you know. Use “better than” in a full sentence.','I think the first film is better than the second one.',[],'Use subject + be + better than.'),
+      q('produce','Compare two places you know using a comparative adjective and “than”.','My hometown is quieter than the capital.',[],'Use -er or more + adjective, followed by than.')
+    ];
+    if(/\bi think\b/.test(p)&&/\b(opinions?|formulat\w*|express\w*|sentences?|clause)\b/.test(p)&&!/\b(should|modal|past|negative|question|tense)\b/.test(p)) return [
+      q('recognize','Choose the complete and grammatically correct opinion.','I think the painting is interesting.',['I think the painting interesting.','I think is the painting interesting.','I think the painting is interesting.'],'I think is followed by a clause with a subject and verb.'),
+      q('recognize','Which sentence gives an opinion with correct word order?','I think the artist has a good idea.',['I think the artist has a good idea.','I think has the artist a good idea.','I think the artist have a good idea.'],'Use I think + subject + verb.'),
+      q('retrieve','Complete with ONE word: I ___ (think) this picture is beautiful.','think',[],'Use the base form after I in the present simple.'),
+      q('retrieve','Complete with ONE word: I think this exhibition ___ (be) worth visiting.','is',[],'The singular subject this exhibition takes is.'),
+      q('produce','Give your own opinion about a film or game. Begin with “I think” and include a complete clause.','I think this game is exciting.',[],'I think + subject + verb.'),
+      q('produce','Tell a friend what you think about learning English. Begin with “I think”.','I think English helps me meet new people.',[],'Express your real opinion in a complete sentence.')
+    ];
+    if(/\btell\b/.test(p)&&/(?:\bto\b|\binfinitive\b)/.test(p)&&!/\b(say|reported speech|past tense|negative|not to)\b/.test(p)) return [
+      q('recognize','Choose the correct sentence with tell + person + infinitive.','I tell my friends to try this game.',['I tell my friends try this game.','I tell my friends to try this game.','I tell my friends to trying this game.'],'Tell + person + to + base verb.'),
+      q('recognize','Choose the correct instruction from a teacher.','The teacher tells us to read the text.',['The teacher tells us reading the text.','The teacher tells us read the text.','The teacher tells us to read the text.'],'Use to before the base verb after tell + person.'),
+      q('retrieve','Complete with ONE word: I tell my brother ___ help me.','to',[],'Tell + person + to + verb.'),
+      q('retrieve','Complete with ONE word: She tells her friends to ___ (visit) the gallery.','visit',[],'After to, use the base form.'),
+      q('produce','Write a sentence about something you tell your friends to do. Use tell + person + to + verb.','I tell my friends to practise English every day.',[],'Give your own example using tell + object + to-infinitive.'),
+      q('produce','Describe one instruction a teacher gives students. Use “tells” + person + to + verb.','My teacher tells us to listen carefully.',[],'Use tells with a singular subject.')
+    ];
+    if(/(?:complete sentences?|full sentences?)/.test(p)&&/\bsubjects?\b/.test(p)&&/\bverbs?\b/.test(p)&&!/\b(question|modal|conditional|past tense|present perfect|negative)\b/.test(p)) return [
+      q('recognize','Choose the complete sentence with a subject and a verb.','My friend likes modern art.',['My friend modern art.','Likes modern art.','My friend likes modern art.'],'A normal statement needs a subject and a finite verb.'),
+      q('recognize','Which option is a complete English statement?','The exhibition is interesting.',['The exhibition interesting.','The exhibition is interesting.','Is interesting.'],'Use a subject and the verb is.'),
+      q('retrieve','Complete with ONE word: My sister ___ (like) this picture.','likes',[],'Use likes with a singular subject.'),
+      q('retrieve','Complete with ONE word: The paintings ___ (be) colourful.','are',[],'The plural subject takes are.'),
+      q('produce','Describe a hobby in a full sentence with a subject and a verb.','I play tennis after school.',[],'Start with a subject, then use a verb.'),
+      q('produce','Describe a person or place you know in a complete sentence.','My school has a big library.',[],'Make sure your sentence has a subject and a verb.')
+    ];
+
     if(/question formation|question word order|where are you from/.test(p)) return [
       q('recognize','Which question has correct word order?','Where are you from?',['Where is you from?','Where are you from?','Where you are from?'],'Put are before you.'),
       q('recognize','Choose the grammatically correct question.','Why does the artist disagree?',['Why the artist does disagree?','Why does the artist disagree?','Why does the artist disagrees?'],'Use does + subject + base verb.'),
@@ -105,11 +138,11 @@ RETRIEVE: choose a missing grammar form, not a subjective vocabulary item. State
 PRODUCE: one realistic communicative task per question; request a full independent sentence using the grammar pattern. The provided answer is an example only. Use [] for options.
 Keep scenarios distinct and comprehensible. Do not copy the same prompt across stages. No multi-part question in a single item.
 Return JSON only with {"questions":[{"stage":"recognize|retrieve|produce","prompt":"...","options":["..."],"answer":"...","hint":"..."}, ...]}.`;
-  async function requestModel(system, user, temperature, max_tokens) {
+  async function requestModel(system, user, temperature, max_tokens, schema) {
     if (!process.env.OPENAI_API_KEY) throw Error('OPENAI_API_KEY is not configured');
     const upstream = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',signal: AbortSignal.timeout(15000),headers: {Authorization:`Bearer ${process.env.OPENAI_API_KEY}`,'Content-Type':'application/json'},
-      body: JSON.stringify({model,temperature,max_tokens,response_format:{type:'json_object'},messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(user)}]})
+      body: JSON.stringify({model,temperature,max_tokens,response_format:schema?{type:'json_schema',json_schema:{name:'grammar_practice',strict:true,schema}}:{type:'json_object'},messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(user)}]})
     });
     const data=await upstream.json();
     if(!upstream.ok){console.error('Art Lab stock practice:',upstream.status,JSON.stringify(data).slice(0,300));throw Error('AI service unavailable')}
@@ -122,10 +155,10 @@ Return JSON only with {"questions":[{"stage":"recognize|retrieve|produce","promp
     for(let i=0;i<6;i++){
       const q=qs[i];
       if(!q||q.stage!==stages[i]||typeof q.prompt!=='string'||typeof q.answer!=='string'||!q.prompt.trim()||!q.answer.trim())return 'Invalid question';
-      const key=q.prompt.toLowerCase().replace(/[^a-z\d]/g,'');
+      const key=(q.prompt+' '+(q.stage==='recognize'&&Array.isArray(q.options)?q.options.join(' '):'')).toLowerCase().replace(/[^a-z\d]/g,'');
       if(unique.has(key))return 'Repeated prompts';unique.add(key);
       if(q.stage==='recognize'){
-        if(!Array.isArray(q.options)||q.options.length!==3||!q.options.every(x=>typeof x==='string')||!q.options.includes(q.answer)||new Set(q.options.map(x=>x.toLowerCase().trim())).size!==3)return 'Invalid answer choices';
+        if(!Array.isArray(q.options)||q.options.length!==3||!q.options.every(x=>typeof x==='string'&&x.trim())||!q.options.includes(q.answer)||new Set(q.options.map(x=>x.toLowerCase().trim())).size!==3)return 'Invalid answer choices';
         if(/\b(?:how would you describe|which (?:opinion|description|adjective) is best|what do you think about)\b/i.test(q.prompt))return 'Subjective question';
         if(/(?:\b(?:1|2|3)\s*[.)]\s*\w|\b[A-C]\s*[.)]\s*\w)/.test(q.prompt))return 'Options in prompt';
       } else if(!Array.isArray(q.options)||q.options.length)return 'Unexpected options';
@@ -146,12 +179,15 @@ Return JSON only with {"questions":[{"stage":"recognize|retrieve|produce","promp
     const reviewed=curatedPractice(pattern);
     if(reviewed){const issue=validate(reviewed);if(issue)throw Error('Internal grammar template invalid: '+issue);return res.status(200).json({pattern,questions:format(reviewed),source:'curated-grammar-template'});}
     let previousIssue='';
-    for(let attempt=0;attempt<1;attempt++){
-      const result=await requestModel(generating,{pattern,level:'A2-B1',count:{recognize:2,retrieve:2,produce:2},repair:previousIssue||undefined},0.35,2500);
-      previousIssue=validate(result.questions);
-      if(!previousIssue)return res.status(200).json({pattern,questions:format(result.questions),source:'ai-generated'});
+    const schema={type:'object',additionalProperties:false,properties:{questions:{type:'array',items:{type:'object',additionalProperties:false,properties:{stage:{type:'string',enum:['recognize','retrieve','produce']},prompt:{type:'string'},options:{type:'array',items:{type:'string'}},answer:{type:'string'},hint:{type:'string'}},required:['stage','prompt','options','answer','hint']}}},required:['questions']};
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        const result=await requestModel(generating,{pattern,level:'A2-B1',count:{recognize:2,retrieve:2,produce:2},repair:previousIssue||undefined},attempt?0.15:0.35,2500,attempt?undefined:schema);
+        previousIssue=validate(result.questions);
+        if(!previousIssue)return res.status(200).json({pattern,questions:format(result.questions),source:'ai-generated'});
+      }catch(e){previousIssue='Return a complete valid JSON object matching the requested structure.';console.warn('Art Lab grammar generation attempt failed:',String(e.message||e).slice(0,120));}
       console.warn('Art Lab rejected stock questions:',previousIssue);
     }
-    return res.status(422).json({error:'AI could not make a reliable grammar exercise set. Please choose a more specific pattern or try again.'});
+    return res.status(422).json({error:'Could not generate six reliable exercises for this structure. Your saved pattern is unchanged. Please retry.'});
   } catch(e){console.error('Art Lab stock practice:',e);return res.status(502).json({error:'AI practice service temporarily unavailable. Please retry.'})}
 }
