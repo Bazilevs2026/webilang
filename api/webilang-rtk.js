@@ -251,6 +251,62 @@ async function readLessonTranscript(id,preferred){
  throw Error('Could not read the speaker-labelled transcript. '+failures.join('; ')+'. Try checking again or download the original file.');
 }
 
+// Private recovery: only a teacher-owned Cloudflare recording is accepted.
+const CHUNK_SECONDS=90;
+function wav(pcm){
+ const h=Buffer.alloc(44);h.write('RIFF',0);h.writeUInt32LE(36+pcm.length,4);h.write('WAVEfmt ',8);h.writeUInt32LE(16,16);h.writeUInt16LE(1,20);h.writeUInt16LE(1,22);h.writeUInt32LE(16000,24);h.writeUInt32LE(32000,28);h.writeUInt16LE(2,32);h.writeUInt16LE(16,34);h.write('data',36);h.writeUInt32LE(pcm.length,40);return Buffer.concat([h,pcm]);
+}
+function safeRecordingUrl(value){
+ let u;try{u=new URL(value);}catch{throw Error('Recording URL is unavailable.');}
+ if(u.protocol!=='https:'||u.username||u.password||u.port||!u.hostname.endsWith('.r2.cloudflarestorage.com'))throw Error('Unsupported private recording host.');
+ return u.href;
+}
+async function extractRecoveryAudio(url,start,duration){
+ const binary=require('ffmpeg-static');
+ if(!binary)throw Error('Audio extractor is not installed.');
+ const {execFile}=require('node:child_process');
+ const args=['-nostdin','-hide_banner','-loglevel','error','-rw_timeout','10000000','-protocol_whitelist','https,tls,tcp,crypto,pipe','-ss',String(start),'-i',url,'-t',String(duration),'-map','0:a:0','-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-f','s16le','pipe:1'];
+ return new Promise((resolve,reject)=>execFile(binary,args,{encoding:'buffer',timeout:18000,maxBuffer:4*1024*1024,killSignal:'SIGKILL',windowsHide:true},(err,out)=>{if(err)return reject(Error('Could not extract the recording audio. Check that the recording is accessible and contains sound.'));resolve(out);}));
+}
+function referenceClip(pcm,start,end){
+ const length=Math.min(6,end-start);
+ if(length<2)return '';
+ const a=Math.max(0,Math.floor(start*16000)*2),b=Math.min(pcm.length,a+Math.floor(length*16000)*2);
+ if(b-a<64000)return '';
+ return 'data:audio/wav;base64,'+wav(pcm.subarray(a,b)).toString('base64');
+}
+function cleanReferences(input){
+ const arr=Array.isArray(input)?input:[];
+ if(arr.length>4)throw Error('Too many speaker references.');
+ const names=new Set();
+ return arr.map(r=>{
+  if(!/^person[1-4]$/.test(r?.name)||names.has(r.name)||typeof r.audio!=='string'||r.audio.length>430000||!/^data:audio\/wav;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.audio))throw Error('Invalid speaker reference.');
+  names.add(r.name);return {name:r.name,audio:r.audio};
+ });
+}
+async function transcribeRecovery(pcm,refs){
+ const form=new FormData();
+ form.append('file',new Blob([wav(pcm)],{type:'audio/wav'}),'lesson.wav');
+ form.append('model',process.env.WEBILANG_DIARIZATION_MODEL||'gpt-4o-transcribe-diarize');
+ form.append('response_format','diarized_json');
+ form.append('chunking_strategy','auto');
+ for(const r of refs){form.append('known_speaker_names[]',r.name);form.append('known_speaker_references[]',r.audio);}
+ let response;try{response=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY},body:form,signal:AbortSignal.timeout(30000)});}catch{throw Error('Transcription timed out or the AI service is unavailable. Retry this section.');}
+ if(!response.ok){const status=response.status;throw Error('OpenAI transcription failed (HTTP '+status+'). '+(status===429?'Check API quota or retry later.':status===401||status===403?'Check API key and model access.':'Check diarization model availability and retry.'));}
+ const data=await response.json();
+ if(!Array.isArray(data.segments))throw Error('The transcription model did not return speaker segments.');
+ const turns=data.segments.filter(s=>typeof s?.text==='string'&&s.text.trim()).map(s=>{
+  if(typeof s.speaker!=='string'||!s.speaker.trim()||!Number.isFinite(s.start)||!Number.isFinite(s.end)||s.start<0||s.end<s.start||s.end>CHUNK_SECONDS+3)throw Error('Invalid speaker segment.');
+  return {speaker:s.speaker.slice(0,100),text:s.text.trim(),start:s.start,end:s.end};
+ });
+ const samples={};
+ for(const speaker of [...new Set(turns.map(t=>t.speaker))].slice(0,4)){
+  const segment=turns.filter(t=>t.speaker===speaker&&t.end-t.start>=2).sort((a,b)=>(b.end-b.start)-(a.end-a.start))[0];
+  if(segment){const audio=referenceClip(pcm,segment.start,segment.end);if(audio)samples[speaker]=audio;}
+ }
+ return {turns,samples};
+}
+
 async function cfPost(path, body, method='POST') {
   const response = await fetch(cfUrl(path), {
     method,
@@ -507,6 +563,32 @@ module.exports = async function handler(req, res) {
         status=active?.status||'UNKNOWN';
       }
       return res.status(200).json({status});
+    }
+    if(body.action==='recoverTranscriptChunk'){
+      const teacher=await classroomTeacher(req);
+      if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
+      if(body.consent!==true)return res.status(400).json({error:'Confirm permission to process lesson audio first.'});
+      if(!process.env.OPENAI_API_KEY)return res.status(503).json({error:'AI transcription is not configured.'});
+      const proof=verifySigned(body.archive,'archive');
+      if(!proof||proof.o!==teacher.user.id)return res.status(403).json({error:'This lesson belongs to another teacher or its access period expired.'});
+      const id=body.recordingId,start=body.start;
+      if(typeof id!=='string'||! /^[a-zA-Z0-9_-]{1,120}$/.test(id)||!Number.isSafeInteger(start)||start<0||start%CHUNK_SECONDS!==0||start>21600)return res.status(400).json({error:'Invalid recording segment.'});
+      const rows=await cfGet('/recordings?meeting_id='+encodeURIComponent(proof.m)+'&per_page=25');
+      const recording=Array.isArray(rows)?rows.find(x=>x.id===id&&x.status==='UPLOADED'):null;
+      if(!recording)return res.status(403).json({error:'Recording does not belong to this lesson.'});
+      try{
+        const duration=(new Date(recording.stopped_time).getTime()-new Date(recording.started_time).getTime())/1000;
+        if(!Number.isFinite(duration)||duration<=0||start>=duration)return res.status(400).json({error:'Recording segment is outside the lesson.'});
+        const limit=Math.min(CHUNK_SECONDS,duration-start);
+        let url=recording.download_url;
+        try{const fresh=await cfGet('/recordings/'+encodeURIComponent(id));if(fresh?.id===id&&fresh.download_url)url=fresh.download_url;}catch{}
+        const refs=cleanReferences(body.references);
+        const pcm=await extractRecoveryAudio(safeRecordingUrl(url),start,limit);
+        if(pcm.length<3200)return res.status(409).json({error:'No audio data was extracted for this section.'});
+        if(pcm.length/32000+3<limit&&duration-start>CHUNK_SECONDS)return res.status(409).json({error:'Recording audio ended earlier than expected.'});
+        const result=await transcribeRecovery(pcm,refs);
+        return res.status(200).json({...result,start, duration, next:start+CHUNK_SECONDS,done:start+CHUNK_SECONDS>=duration});
+      }catch(e){return res.status(409).json({error:String(e.message||'Audio recovery failed.').slice(0,250)});}
     }
     if(body.action==='lessonFeedback'){
       const teacher=await classroomTeacher(req);
