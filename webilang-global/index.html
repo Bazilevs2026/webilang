@@ -81,6 +81,7 @@
 <section class="panel section top-recommendation"><div class="priority-heading"><span class="priority-symbol">🎯</span><div><h2>Kostya Recommends</h2><p class="priority-eyebrow">YOUR MOST RECENT ACTIONABLE PRIORITY</p></div></div><p id="next-step" class="priority-text">Your latest actionable recommendation will appear after AI feedback.</p><p id="recommendation-date" class="dashboard-hint"></p><p class="dashboard-hint">Your latest learning tip will appear here when your teacher or AI feedback identifies a clear next step.</p></section>
 <div class="grid"><section class="panel section"><h2>📚 My practice</h2><div class="cards"><div class="tile"><strong>Conversations</strong><div class="metric" id="count-conversations">0</div></div><div class="tile"><strong>AI reviews</strong><div class="metric" id="count-reviews">0</div></div><div class="tile"><strong>English level</strong><div class="metric" id="level-value">A2</div></div></div></section><section class="panel section"><h2>✅ My strengths</h2><p id="strengths" class="muted">As you practise, this space will highlight specific skills supported by your learning activities.</p></section><section class="panel section"><h2>🧩 What I'm practising</h2><p id="practice-focus" class="muted">Your next learning target will appear here after your first AI review.</p></section></div>
 <p class="privacy">This dashboard shows a student-friendly summary, not your private transcripts or internal tutor notes. For access to, export of, or deletion of your personal learning data, contact your school or use the existing data-management page provided for the pilot.</p></section></main>
+<script src="/webilang-global/lesson-catalog.js"></script>
 <script type="module">
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
 import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from '/student-memory/config.js';
@@ -118,7 +119,7 @@ async function loadDashboard(){
  $('strengths').textContent=progress.length?'Your progress is being recorded. Confirmed strengths will appear after comparable practice tasks.':'Strengths will appear after you complete learning activities.';
 }
 
-const assignCatalog={'gender-roles-b2':['Gender Roles B2','/gender-roles-B2/'],'video-games-a2':['Video Games · A2','/'],'russian-a1':['Russian A1 · Café','/russian-03/'],'russian-transportation-a1a2':['Transportation · A1–A2','/russian-unscripted/']};
+const assignCatalog=Object.fromEntries(window.WebilangLessonCatalog.map(m=>[m.id,m]));
 let assignedLoadSequence=0;
 async function loadAssignedLessons(){
  const sequence=++assignedLoadSequence;
@@ -132,17 +133,17 @@ async function loadAssignedLessons(){
  for(const item of data){const info=assignCatalog[item.lesson_id];if(!info)continue;
   const card=document.createElement('article');card.className='assigned-card';
   const preview=document.createElement('img');preview.className='lesson-preview';
-  preview.src= item.lesson_id==='russian-transportation-a1a2'?'/webilang-global/transportation-cover.svg':item.lesson_id==='video-games-a2'?'/avatar-lab/backgrounds/game-studio.jpg':item.lesson_id==='gender-roles-b2'?'/avatar-lab/backgrounds/family-home.jpg':'/avatar-lab/backgrounds/university-cafe-michael.jpg';
-  preview.alt=item.lesson_id==='video-games-a2'?'Video game setting':item.lesson_id==='gender-roles-b2'?'Conversation setting':'Café conversation setting';
+  preview.src=info.cover;
+  preview.alt=info.name;
   preview.loading='lazy';card.append(preview);
-  const heading=document.createElement('h3');heading.textContent=info[0];card.append(heading);
+  const heading=document.createElement('h3');heading.textContent=info.name;card.append(heading);
   if(item.notes){const note=document.createElement('p');note.textContent=item.notes;card.append(note);}
   const label=document.createElement('label');label.textContent='Status: ';
-  const select=document.createElement('select');select.setAttribute('aria-label','Status for '+info[0]);
+  const select=document.createElement('select');select.setAttribute('aria-label','Status for '+info.name);
   for(const [val,name] of [['assigned','Not started'],['in_progress','In progress'],['completed','Completed']])select.add(new Option(name,val));select.value=item.status;
   label.append(select);card.append(label);
   select.onchange=async()=>{const old=item.status;select.disabled=true;const {error}=await db.rpc('webilang_student_set_lesson_status',{p_assignment_id:item.id,p_status:select.value});if(error){select.value=old;alert('Unable to save status: '+error.message);}else item.status=select.value;select.disabled=false;};
-  const link=document.createElement('a');link.href=info[1];link.textContent='Open Lesson →';card.append(link);out.append(card);
+  const link=document.createElement('a');link.href=info.href;link.textContent='Open Lesson →';card.append(link);out.append(card);
  }
 }
 
