@@ -51,46 +51,52 @@ function storageTools(parent,label='Manage storage'){
  const details=document.createElement('details');details.className='lesson-tools';text(details,'summary',label);const tools=document.createElement('div');tools.className='actions';details.append(tools);parent.append(details);return tools;
 }
 function savedTurns(plain){return String(plain||'').split(/\n\s*\n/).map(x=>{const i=x.indexOf(': ');return i>0?{speaker:x.slice(0,i),text:x.slice(i+2)}:null;}).filter(Boolean);}
-function mountFeedback(parent,controls,turns,source,topic,valid,quick=false){
+function mountFeedback(parent,controls,turns,source,topic,valid,quick=true){
  const speakers=[...new Set(turns.map(t=>t.speaker).filter(Boolean))];if(!speakers.length)return;
  const launch=quick?null:text(controls,'button','Get AI feedback','feedback-launch');
  const panel=document.createElement('section');panel.className='lesson-feedback';panel.hidden=!quick;parent.append(panel);
- text(panel,'strong','Individual student feedback');
+ text(panel,'strong','Individual participant feedback');
  const settings=document.createElement('div');settings.className='feedback-settings';panel.append(settings);
- function select(label,values,defaultValue){const l=text(settings,'label',label);const el=document.createElement('select');for(const v of values){const o=document.createElement('option');o.value=v;o.textContent=v||'Choose student';el.append(o);}el.value=defaultValue;l.append(el);return el;}
- const who=select(quick?'Student’s voice':'Student',['',...speakers.filter(s=>s!=='Unidentified speaker')],'');
+ function select(label,values,defaultValue){const l=text(settings,'label',label);const el=document.createElement('select');for(const v of values){const o=document.createElement('option');o.value=v;o.textContent=v||'Choose participant';el.append(o);}el.value=defaultValue;l.append(el);return el;}
+ const who=select('Participant / voice',['',...speakers.filter(s=>s!=='Unidentified speaker')],'');
  const lang=select('Target language',['English','Russian'],/russian|русск/i.test(topic)?'Russian':'English');
  const level=select('Level',['Not specified','A1','A2','B1','B2','C1','C2'],'Not specified');
- const account=quick?select('Registered student',[''],''):null;let students=[];
- const run=text(settings,'button',quick?'Get AI Feedback':'Analyse student');run.disabled=true;
- const status=text(panel,'p','Select the student whose speech you want to analyse.','small');const results=document.createElement('div');results.className='feedback-results';panel.append(results);
+ const optional=document.createElement('details');optional.style.cssText='flex-basis:100%';settings.append(optional);text(optional,'summary','Optional: participant name or Webilang account');
+ const optionalFields=document.createElement('div');optionalFields.className='feedback-settings';optional.append(optionalFields);
+ const nameLabel=text(optionalFields,'label','Participant name (optional)');const name=document.createElement('input');name.type='text';name.maxLength=80;name.placeholder='Name or leave blank';nameLabel.append(name);
+ const accountLabel=text(optionalFields,'label','Webilang account (optional)');const account=document.createElement('select');account.add(new Option('Guest / no account',''));accountLabel.append(account);let students=[],accountsLoaded=false;
+ const run=text(settings,'button','Get AI Feedback');run.disabled=true;
+ const status=text(panel,'p','Select any participant from the transcript. No registration required.','small');const results=document.createElement('div');results.className='feedback-results';panel.append(results);
  let request=0,busy=false;
  if(launch)launch.onclick=()=>{panel.hidden=!panel.hidden;if(!panel.hidden)panel.scrollIntoView({behavior:'smooth',block:'nearest'});};
- function changed(){request++;results.replaceChildren();run.disabled=busy||!who.value||(quick&&!account.value);status.textContent=quick?'Choose the registered student and verify their voice using the samples. Clicking Get AI Feedback sends the transcript for AI analysis.':'Feedback is based on the transcript, not the audio.';}
- who.onchange=changed;lang.onchange=changed;level.onchange=changed;
- if(quick){account.onchange=()=>{const student=students.find(x=>x.email===account.value);if(student&&['A1','A2','B1','B2','C1','C2'].includes(student.english_level)&&lang.value==='English')level.value=student.english_level;changed();};void (async()=>{try{const {data,error}=await auth.rpc('webilang_admin_list_students');if(error)throw error;if(!valid())return;students=(data||[]).filter(x=>typeof x.email==='string'&&x.email.trim());account.replaceChildren(new Option('Choose student…',''));for(const st of students)account.add(new Option((st.display_name||st.email)+(st.display_name?' · '+st.email:''),st.email));changed();}catch(e){if(valid())status.textContent='Student list unavailable: '+(e.message||e);}})();}
- run.onclick=async()=>{if(!who.value||busy||!valid()||(quick&&!account.value))return;
+ function changed(){request++;results.replaceChildren();run.disabled=busy||!who.value;status.textContent='Select any participant and verify their voice where needed. Clicking Get AI Feedback confirms permission to send the transcript to the AI analysis service. No account is required.';}
+ who.onchange=changed;lang.onchange=changed;level.onchange=changed;name.onchange=changed;
+ account.onchange=()=>{const student=students.find(x=>x.email===account.value);if(student&&['A1','A2','B1','B2','C1','C2'].includes(student.english_level)&&lang.value==='English')level.value=student.english_level;changed();};
+ optional.ontoggle=async()=>{if(!optional.open||accountsLoaded)return;accountsLoaded=true;try{const {data,error}=await auth.rpc('webilang_admin_list_students');if(error)throw error;if(!valid())return;students=(data||[]).filter(x=>typeof x.email==='string'&&x.email.trim());for(const st of students)account.add(new Option((st.display_name||st.email)+(st.display_name?' · '+st.email:''),st.email));}catch(e){if(valid()){accountsLoaded=false;account.title='Registered accounts could not be loaded. Guest feedback is still available.';}}};
+ changed();
+ run.onclick=async()=>{if(!who.value||busy||!valid())return;
  if(!quick&&!confirm('Analyse this student’s transcript using Webilang’s AI feedback service? Confirm that you have permission to process this lesson with OpenAI.'))return;
- const current=++request,student=who.value,recipient=quick?students.find(x=>x.email===account.value):null,studentLabel=recipient?.display_name||recipient?.email||student;busy=true;run.disabled=true;results.replaceChildren();status.textContent='Analysing the lesson…';
+ const current=++request,student=who.value,recipient=students.find(x=>x.email===account.value),studentLabel=name.value.trim()||recipient?.display_name||recipient?.email||student;busy=true;run.disabled=true;results.replaceChildren();status.textContent='Analysing the lesson…';
  try{
  const {data,error}=await auth.auth.getSession();if(error||!data.session?.access_token||data.session.user.id!==owner)throw Error('Sign in again to analyse this lesson.');
  const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({action:'lessonFeedback',...source,topic,speaker:student,language:lang.value,level:level.value})});
  const result=await response.json();if(!valid()||current!==request)return;if(!response.ok)throw Error(result.error||'Unable to generate feedback.');
- status.textContent='AI feedback for '+studentLabel+' · review before sharing with the student.';
+ status.textContent='AI feedback for '+studentLabel+' · review before sharing.';
  for(const [label,value] of [['Communication',result.communication],['Vocabulary',result.vocabulary],['Grammar',result.grammar]]){text(results,'h3',label);text(results,'p',value||'Not enough evidence.');}
  if(result.corrections?.length){text(results,'h3','Your mistakes and corrections');for(const c of result.corrections){const row=document.createElement('div');row.className='feedback-correction';text(row,'strong',c.category);const p=document.createElement('p');text(p,'span',c.original,'feedback-original');p.append(document.createTextNode(' → '));text(p,'span',c.correction,'feedback-better');row.append(p);text(row,'p',c.explanation);results.append(row);}}
  text(results,'h3','Next step');text(results,'p',result.nextStep||'Review the feedback with your teacher.');
  const report=results.innerText.trim();
  const structuredReport=JSON.stringify({version:'webilang-lesson-feedback-v2',report,language:lang.value,level:level.value,corrections:(result.corrections||[]).map(c=>({category:c.category,original:c.original,correction:c.correction,explanation:c.explanation}))});
- const delivery=document.createElement('div');delivery.className='lesson-feedback';results.append(delivery);text(delivery,'strong','Share with student');
- text(delivery,'p','Review the feedback above before sending. Only this individual report will be shared. Enter the student’s Webilang account email.','small');
+ const exportActions=document.createElement('div');exportActions.className='actions';results.append(exportActions);const down=text(exportActions,'button','Download feedback (TXT)','secondary');down.onclick=()=>{const file=new Blob(['AI Feedback — '+studentLabel+'\n'+String(topic||'Language lesson')+'\n\n'+report+'\n'],{type:'text/plain;charset=utf-8'});const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download='webilang-feedback-'+studentLabel.replace(/[^\p{L}\p{N}-]+/gu,'-').slice(0,70)+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ const delivery=document.createElement('details');delivery.className='lesson-feedback';results.append(delivery);text(delivery,'summary','Optional: send to a Webilang account');delivery.open=!!recipient;
+ text(delivery,'p','A Webilang account is only needed to deliver the report to My Feedback. For guests, copy or download the report and share it separately.','small');
  const email=document.createElement('input');email.type='email';email.placeholder='Student account email';email.setAttribute('aria-label','Student account email');email.style.cssText='font:inherit;padding:9px;border:1px solid #b9c9bd;border-radius:8px;max-width:100%;margin-right:8px';if(recipient)email.value=recipient.email;delivery.append(email);
  const send=text(delivery,'button','Send to student');const receipt=text(delivery,'p','','small');
  send.onclick=async()=>{if(!valid()||current!==request||!email.checkValidity()||!email.value.trim()){receipt.textContent='Enter the student’s verified account email.';return;}if(!confirm('Send this reviewed feedback for '+studentLabel+' to '+email.value.trim()+'?'))return;
  send.disabled=true;try{const {error}=await auth.rpc('webilang_send_lesson_feedback',{p_email:email.value.trim(),p_topic:String(topic||'Language lesson').slice(0,160),p_feedback:structuredReport.length<=24000?structuredReport:report});if(error)throw error;if(valid()&&current===request)receipt.textContent='Sent. The student can read this in My Feedback.';}catch(e){if(valid()&&current===request)receipt.textContent=e.code==='PGRST202'?'Student feedback storage needs the one-time database migration.':e.message||'Unable to send feedback.';send.disabled=false;}};
- const copy=text(results,'button','Copy feedback','secondary');copy.onclick=async()=>{try{await navigator.clipboard.writeText(report);status.textContent='Feedback copied.';}catch(e){status.textContent='Select the text to copy it.';}};
+ const copy=text(exportActions,'button','Copy feedback','secondary');copy.onclick=async()=>{try{await navigator.clipboard.writeText(report);status.textContent='Feedback copied.';}catch(e){status.textContent='Select the text to copy it.';}};
  }catch(e){if(valid()&&current===request)status.textContent=e.message||String(e);}
- finally{busy=false;if(valid())run.disabled=!who.value||(quick&&!account.value);}
+ finally{busy=false;if(valid())run.disabled=!who.value;}
  };
 }
 
@@ -245,7 +251,7 @@ function autoQwenEnabled(){try{return localStorage.getItem('webilang.qwen.auto:'
 function mountQwenRecovery(row,r,item,gen,auto=false){
  const section=document.createElement('section');section.className='lesson-feedback';row.append(section);
  const start=text(section,'button','Transcribe with Qwen');
- const status=text(section,'p','Qwen automatically separates speakers. Select the student’s voice before requesting AI feedback.','small');
+ const status=text(section,'p','Qwen automatically separates speakers. Select any participant’s voice before requesting AI feedback.','small');
  const controls=document.createElement('div');controls.className='actions';section.append(controls);
  const check=text(controls,'button','Check status','secondary');check.hidden=true;
  const review=document.createElement('div');section.append(review);
@@ -265,12 +271,12 @@ function mountQwenRecovery(row,r,item,gen,auto=false){
  const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
  function showReview(saved,segments){
   if(!valid())return;ready=true;start.hidden=true;check.hidden=true;reset.hidden=true;review.replaceChildren();
-  status.textContent='Transcript ready · saved privately. Select the student and their voice, then click Get AI Feedback.';
+  status.textContent='Transcript ready · saved privately. Select any participant, then click Get AI Feedback. No account required.';
   const plain=saved.transcript,actions=document.createElement('div');actions.className='actions';review.append(actions);
   const read=text(actions,'button','Read transcript','secondary'),download=text(actions,'button','Download TXT','secondary');
   const preview=text(review,'div',plain,'dialogue');preview.style.whiteSpace='pre-wrap';preview.hidden=true;
   read.onclick=()=>{preview.hidden=!preview.hidden;read.textContent=preview.hidden?'Read transcript':'Hide transcript';};download.onclick=()=>downloadText(plain);
-  const samples=document.createElement('details');samples.open=true;review.append(samples);text(samples,'summary','Verify the student’s voice');
+  const samples=document.createElement('details');samples.open=true;review.append(samples);text(samples,'summary','Verify the participant’s voice');
   const grouped=new Map();for(const t of segments){if(!grouped.has(t.speaker))grouped.set(t.speaker,[]);grouped.get(t.speaker).push(t);}
   for(const [speaker,ts] of grouped){
    if(speaker==='Unidentified speaker')continue;
