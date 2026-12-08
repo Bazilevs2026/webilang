@@ -4,6 +4,35 @@
  const el=id=>document.getElementById(id),room=el('room'),dock=el('wlDock');
  let current='',wasJoined=false,wasMaterial=false,focusKey='',manualFocus=false,remoteScreen=false,lastPeers=[],unread=0,chatSince=0,toastTimer=0,lostConnection=false,fullViewport=0;
  const panels=['invite','chaz','materials','chat','record','settings','mobile-share'];
+
+ // Resize only the local presentation layout; never remount SDK video or lesson frames.
+ const workspace=el('classroomWorkspace'),divider=document.createElement('div');
+ divider.className='wl-video-divider';divider.setAttribute('role','separator');
+ divider.setAttribute('aria-orientation','vertical');divider.setAttribute('aria-label','Resize participant video panel');
+ divider.setAttribute('aria-controls','video');divider.tabIndex=0;
+ divider.title='Drag to resize video · Double-click to reset';
+ workspace.insertBefore(divider,el('video'));
+ const widthKey='webilang.classroom.video-width.v1';
+ let videoWidth=24,dragId=null;
+ try{const saved=Number(localStorage.getItem(widthKey));if(Number.isFinite(saved)&&saved>=10&&saved<=65)videoWidth=saved;}catch{}
+ function minWidthPercent(){return Math.min(65,Math.max(10,165/Math.max(1,workspace.getBoundingClientRect().width)*100));}
+ function applyVideoWidth(value,persist=false){
+  videoWidth=Math.min(65,Math.max(minWidthPercent(),value));
+  workspace.style.setProperty('--wl-video-width',videoWidth.toFixed(2)+'%');
+  divider.setAttribute('aria-valuemin',String(Math.round(minWidthPercent())));
+  divider.setAttribute('aria-valuemax','65');divider.setAttribute('aria-valuenow',String(Math.round(videoWidth)));
+  divider.setAttribute('aria-valuetext',Math.round(videoWidth)+'% video width');
+  if(persist)try{localStorage.setItem(widthKey,String(videoWidth));}catch{}
+ }
+ workspace.style.setProperty('--wl-video-width',videoWidth+'%');
+ divider.setAttribute('aria-valuemin','10');divider.setAttribute('aria-valuemax','65');divider.setAttribute('aria-valuenow',String(Math.round(videoWidth)));
+ function dragMove(e){if(e.pointerId!==dragId)return;const rect=workspace.getBoundingClientRect();if(rect.width>0)applyVideoWidth((rect.right-e.clientX-6)/rect.width*100);}
+ function dragEnd(e){if(e.pointerId!==dragId)return;dragId=null;room.classList.remove('wl-resizing-video');if(workspace.getBoundingClientRect().width>0)applyVideoWidth(videoWidth,true);if(divider.hasPointerCapture(e.pointerId))divider.releasePointerCapture(e.pointerId);}
+ divider.addEventListener('pointerdown',e=>{if(e.button!==0||dragId!==null)return;e.preventDefault();dragId=e.pointerId;divider.setPointerCapture(e.pointerId);room.classList.add('wl-resizing-video');dragMove(e);});
+ divider.addEventListener('pointermove',dragMove);divider.addEventListener('pointerup',dragEnd);divider.addEventListener('pointercancel',dragEnd);divider.addEventListener('lostpointercapture',dragEnd);
+ divider.addEventListener('dblclick',()=>applyVideoWidth(24,true));
+ divider.addEventListener('keydown',e=>{const step=e.shiftKey?10:3;const v=e.key==='ArrowLeft'?videoWidth+step:e.key==='ArrowRight'?videoWidth-step:e.key==='Home'?minWidthPercent():e.key==='End'?65:e.key==='Enter'?24:null;if(v===null)return;e.preventDefault();applyVideoWidth(v,true);});
+
  function closeNative(){if(typeof nativeMode!=='undefined'&&nativeMode&&gallery){nativeMode=false;el('video').classList.add('custom-mode');gallery.classList.remove('hidden');el('nativeView').textContent='Native meeting controls';}}
  function open(key){
   if(key&&!panels.includes(key))return;
