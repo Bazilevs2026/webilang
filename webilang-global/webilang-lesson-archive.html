@@ -9,9 +9,9 @@ function records(){try{const raw=JSON.parse(localStorage.getItem(KEY)||'[]');ret
 function stamp(n){const d=new Date(n);return Number.isFinite(d.getTime())?d.toLocaleString():'';}
 
 function downloadText(plain){const url=URL.createObjectURL(new Blob([plain],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='lesson-transcript.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-async function ensureSaved(r,key,plain){
+async function ensureSaved(r,key,plain,consented=false){
  if(!owner||!cloudReady)throw Error('Private storage is not enabled. Run the archive migration first.');
- if(!confirm('Save this lesson in private Webilang storage? Confirm that you have permission to retain this material.'))return null;
+ if(!consented&&!confirm('Save this lesson in private Webilang storage? Confirm that you have permission to retain this material.'))return null;
  const uid=owner;const values={teacher_id:uid,source_key:key,topic:String(r.topic||'Webilang lesson').slice(0,160),lesson_date:new Date(r.created).toISOString()};
  if(typeof plain==='string')values.transcript=plain;
  const {data,error}=await auth.from(TABLE).upsert(values,{onConflict:'teacher_id,source_key'}).select('id,teacher_id,topic,lesson_date,transcript').single();
@@ -51,30 +51,32 @@ function storageTools(parent,label='Manage storage'){
  const details=document.createElement('details');details.className='lesson-tools';text(details,'summary',label);const tools=document.createElement('div');tools.className='actions';details.append(tools);parent.append(details);return tools;
 }
 function savedTurns(plain){return String(plain||'').split(/\n\s*\n/).map(x=>{const i=x.indexOf(': ');return i>0?{speaker:x.slice(0,i),text:x.slice(i+2)}:null;}).filter(Boolean);}
-function mountFeedback(parent,controls,turns,source,topic,valid){
+function mountFeedback(parent,controls,turns,source,topic,valid,quick=false){
  const speakers=[...new Set(turns.map(t=>t.speaker).filter(Boolean))];if(!speakers.length)return;
- const launch=text(controls,'button','Get AI feedback','feedback-launch');
- const panel=document.createElement('section');panel.className='lesson-feedback';panel.hidden=true;parent.append(panel);
+ const launch=quick?null:text(controls,'button','Get AI feedback','feedback-launch');
+ const panel=document.createElement('section');panel.className='lesson-feedback';panel.hidden=!quick;parent.append(panel);
  text(panel,'strong','Individual student feedback');
  const settings=document.createElement('div');settings.className='feedback-settings';panel.append(settings);
  function select(label,values,defaultValue){const l=text(settings,'label',label);const el=document.createElement('select');for(const v of values){const o=document.createElement('option');o.value=v;o.textContent=v||'Choose student';el.append(o);}el.value=defaultValue;l.append(el);return el;}
- const who=select('Student',['',...speakers],'');
+ const who=select(quick?'Student’s voice':'Student',['',...speakers.filter(s=>s!=='Unidentified speaker')],'');
  const lang=select('Target language',['English','Russian'],/russian|русск/i.test(topic)?'Russian':'English');
  const level=select('Level',['Not specified','A1','A2','B1','B2','C1','C2'],'Not specified');
- const run=text(settings,'button','Analyse student');run.disabled=true;
+ const account=quick?select('Registered student',[''],''):null;let students=[];
+ const run=text(settings,'button',quick?'Get AI Feedback':'Analyse student');run.disabled=true;
  const status=text(panel,'p','Select the student whose speech you want to analyse.','small');const results=document.createElement('div');results.className='feedback-results';panel.append(results);
  let request=0,busy=false;
- launch.onclick=()=>{panel.hidden=!panel.hidden;if(!panel.hidden)panel.scrollIntoView({behavior:'smooth',block:'nearest'});};
- function changed(){request++;results.replaceChildren();run.disabled=busy||!who.value;status.textContent='Feedback is based on the transcript, not the audio.';}
+ if(launch)launch.onclick=()=>{panel.hidden=!panel.hidden;if(!panel.hidden)panel.scrollIntoView({behavior:'smooth',block:'nearest'});};
+ function changed(){request++;results.replaceChildren();run.disabled=busy||!who.value||(quick&&!account.value);status.textContent=quick?'Choose the registered student and verify their voice using the samples. Clicking Get AI Feedback sends the transcript for AI analysis.':'Feedback is based on the transcript, not the audio.';}
  who.onchange=changed;lang.onchange=changed;level.onchange=changed;
- run.onclick=async()=>{if(!who.value||busy||!valid())return;
- if(!confirm('Analyse this student’s transcript using Webilang’s AI feedback service? Confirm that you have permission to process this lesson with OpenAI.'))return;
- const current=++request,student=who.value;busy=true;run.disabled=true;results.replaceChildren();status.textContent='Analysing the lesson…';
+ if(quick){account.onchange=()=>{const student=students.find(x=>x.email===account.value);if(student&&['A1','A2','B1','B2','C1','C2'].includes(student.english_level)&&lang.value==='English')level.value=student.english_level;changed();};void (async()=>{try{const {data,error}=await auth.rpc('webilang_admin_list_students');if(error)throw error;if(!valid())return;students=(data||[]).filter(x=>typeof x.email==='string'&&x.email.trim());account.replaceChildren(new Option('Choose student…',''));for(const st of students)account.add(new Option((st.display_name||st.email)+(st.display_name?' · '+st.email:''),st.email));changed();}catch(e){if(valid())status.textContent='Student list unavailable: '+(e.message||e);}})();}
+ run.onclick=async()=>{if(!who.value||busy||!valid()||(quick&&!account.value))return;
+ if(!quick&&!confirm('Analyse this student’s transcript using Webilang’s AI feedback service? Confirm that you have permission to process this lesson with OpenAI.'))return;
+ const current=++request,student=who.value,recipient=quick?students.find(x=>x.email===account.value):null,studentLabel=recipient?.display_name||recipient?.email||student;busy=true;run.disabled=true;results.replaceChildren();status.textContent='Analysing the lesson…';
  try{
  const {data,error}=await auth.auth.getSession();if(error||!data.session?.access_token||data.session.user.id!==owner)throw Error('Sign in again to analyse this lesson.');
  const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({action:'lessonFeedback',...source,topic,speaker:student,language:lang.value,level:level.value})});
  const result=await response.json();if(!valid()||current!==request)return;if(!response.ok)throw Error(result.error||'Unable to generate feedback.');
- status.textContent='AI feedback for '+student+' · review before sharing with the student.';
+ status.textContent='AI feedback for '+studentLabel+' · review before sharing with the student.';
  for(const [label,value] of [['Communication',result.communication],['Vocabulary',result.vocabulary],['Grammar',result.grammar]]){text(results,'h3',label);text(results,'p',value||'Not enough evidence.');}
  if(result.corrections?.length){text(results,'h3','Your mistakes and corrections');for(const c of result.corrections){const row=document.createElement('div');row.className='feedback-correction';text(row,'strong',c.category);const p=document.createElement('p');text(p,'span',c.original,'feedback-original');p.append(document.createTextNode(' → '));text(p,'span',c.correction,'feedback-better');row.append(p);text(row,'p',c.explanation);results.append(row);}}
  text(results,'h3','Next step');text(results,'p',result.nextStep||'Review the feedback with your teacher.');
@@ -82,13 +84,13 @@ function mountFeedback(parent,controls,turns,source,topic,valid){
  const structuredReport=JSON.stringify({version:'webilang-lesson-feedback-v2',report,language:lang.value,level:level.value,corrections:(result.corrections||[]).map(c=>({category:c.category,original:c.original,correction:c.correction,explanation:c.explanation}))});
  const delivery=document.createElement('div');delivery.className='lesson-feedback';results.append(delivery);text(delivery,'strong','Share with student');
  text(delivery,'p','Review the feedback above before sending. Only this individual report will be shared. Enter the student’s Webilang account email.','small');
- const email=document.createElement('input');email.type='email';email.placeholder='Student account email';email.setAttribute('aria-label','Student account email');email.style.cssText='font:inherit;padding:9px;border:1px solid #b9c9bd;border-radius:8px;max-width:100%;margin-right:8px';delivery.append(email);
+ const email=document.createElement('input');email.type='email';email.placeholder='Student account email';email.setAttribute('aria-label','Student account email');email.style.cssText='font:inherit;padding:9px;border:1px solid #b9c9bd;border-radius:8px;max-width:100%;margin-right:8px';if(recipient)email.value=recipient.email;delivery.append(email);
  const send=text(delivery,'button','Send to student');const receipt=text(delivery,'p','','small');
- send.onclick=async()=>{if(!valid()||current!==request||!email.checkValidity()||!email.value.trim()){receipt.textContent='Enter the student’s verified account email.';return;}if(!confirm('Send this reviewed feedback for '+student+' to '+email.value.trim()+'?'))return;
+ send.onclick=async()=>{if(!valid()||current!==request||!email.checkValidity()||!email.value.trim()){receipt.textContent='Enter the student’s verified account email.';return;}if(!confirm('Send this reviewed feedback for '+studentLabel+' to '+email.value.trim()+'?'))return;
  send.disabled=true;try{const {error}=await auth.rpc('webilang_send_lesson_feedback',{p_email:email.value.trim(),p_topic:String(topic||'Language lesson').slice(0,160),p_feedback:structuredReport.length<=24000?structuredReport:report});if(error)throw error;if(valid()&&current===request)receipt.textContent='Sent. The student can read this in My Feedback.';}catch(e){if(valid()&&current===request)receipt.textContent=e.code==='PGRST202'?'Student feedback storage needs the one-time database migration.':e.message||'Unable to send feedback.';send.disabled=false;}};
  const copy=text(results,'button','Copy feedback','secondary');copy.onclick=async()=>{try{await navigator.clipboard.writeText(report);status.textContent='Feedback copied.';}catch(e){status.textContent='Select the text to copy it.';}};
  }catch(e){if(valid()&&current===request)status.textContent=e.message||String(e);}
- finally{busy=false;if(valid())run.disabled=!who.value;}
+ finally{busy=false;if(valid())run.disabled=!who.value||(quick&&!account.value);}
  };
 }
 
@@ -239,20 +241,21 @@ function mountRecovery(row,r,item,gen){
 }
 
 
-function mountQwenRecovery(row,r,item,gen){
+function autoQwenEnabled(){try{return localStorage.getItem('webilang.qwen.auto:'+owner)==='yes';}catch{return false;}}
+function mountQwenRecovery(row,r,item,gen,auto=false){
  const section=document.createElement('section');section.className='lesson-feedback';row.append(section);
- const start=text(section,'button','Recover transcript with Qwen');
- const status=text(section,'p','Recover a missing transcript from the recording. Qwen separates speakers; you confirm who is speaking before saving.','small');
+ const start=text(section,'button','Transcribe with Qwen');
+ const status=text(section,'p','Qwen automatically separates speakers. Select the student’s voice before requesting AI feedback.','small');
  const controls=document.createElement('div');controls.className='actions';section.append(controls);
- const check=text(controls,'button','Check Qwen status','secondary');check.hidden=true;
+ const check=text(controls,'button','Check status','secondary');check.hidden=true;
  const review=document.createElement('div');section.append(review);
- const uid=owner,key='webilang.qwen.recovery.v1:'+uid+':'+item.id;
+ const uid=owner,key='webilang.qwen.recovery.v1:'+uid+':'+item.id,sourceKey='qwen:'+item.id;
  const valid=()=>gen===generation&&owner===uid&&section.isConnected;
- let job='',busy=false,timer=null,turns=[],approved=false;
+ let job='',busy=false,timer=null,turns=[],ready=false;
  try{job=localStorage.getItem(key)||'';}catch{}
  function remember(value){job=value;try{if(value)localStorage.setItem(key,value);else localStorage.removeItem(key);}catch{}}
  function stop(){if(timer!==null)clearTimeout(timer);timer=null;}
- function schedule(){stop();if(valid())timer=setTimeout(()=>void poll(),5000);}
+ function schedule(){stop();if(valid())timer=setTimeout(()=>void poll(),4000);}
  async function call(action,extra){
   const {data,error}=await auth.auth.getSession();
   if(error||data.session?.user.id!==uid||!data.session?.access_token)throw Error('Sign in again to recover the lesson.');
@@ -260,76 +263,73 @@ function mountQwenRecovery(row,r,item,gen){
   const result=await response.json();if(!response.ok)throw Error(result.error||'Qwen request failed.');return result;
  }
  const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
- function showReview(){
-  review.replaceChildren();text(review,'h3','Identify speakers');
-  text(review,'p','Listen to sample timestamps in the recording. Enter distinct participant names or exclude uncertain speakers. Do not rely on speaker numbering alone.','small');
-  const fields=[];
-  const grouped=new Map();for(const t of turns){if(!grouped.has(t.speaker))grouped.set(t.speaker,[]);grouped.get(t.speaker).push(t);}
-  for(const [speaker,segments] of grouped){
-   const group=document.createElement('div');group.className='item';review.append(group);
-   text(group,'strong',speaker+' · '+segments.length+' segments');
-   const examples=segments.length>3?[segments[0],segments[Math.floor(segments.length/2)],segments[segments.length-1]]:segments;
-   for(const t of examples){
-    const sample=text(group,'button','Listen at '+fmt(t.start),'secondary');sample.type='button';
-    sample.onclick=()=>{let video=row.querySelector('video');if(!video){video=document.createElement('video');video.controls=true;video.preload='metadata';video.playsInline=true;video.style.cssText='width:100%;max-height:55vh';video.src=item.url;group.append(video);}video.hidden=false;const seek=()=>{video.currentTime=t.start;video.play().catch(()=>{});};if(video.readyState>=1)seek();else video.addEventListener('loadedmetadata',seek,{once:true});};
-    text(group,'p',t.text.slice(0,450),'small');
-   }
-   const label=text(group,'label','Participant name (leave blank to exclude)');
-   const input=document.createElement('input');input.type='text';input.maxLength=80;input.placeholder='e.g. Teacher or Student name';label.append(input);
-   if(speaker==='Unidentified speaker')input.disabled=true;
-   fields.push({speaker,input});
+ function showReview(saved,segments){
+  if(!valid())return;ready=true;start.hidden=true;check.hidden=true;reset.hidden=true;review.replaceChildren();
+  status.textContent='Transcript ready · saved privately. Select the student and their voice, then click Get AI Feedback.';
+  const plain=saved.transcript,actions=document.createElement('div');actions.className='actions';review.append(actions);
+  const read=text(actions,'button','Read transcript','secondary'),download=text(actions,'button','Download TXT','secondary');
+  const preview=text(review,'div',plain,'dialogue');preview.style.whiteSpace='pre-wrap';preview.hidden=true;
+  read.onclick=()=>{preview.hidden=!preview.hidden;read.textContent=preview.hidden?'Read transcript':'Hide transcript';};download.onclick=()=>downloadText(plain);
+  const samples=document.createElement('details');samples.open=true;review.append(samples);text(samples,'summary','Verify the student’s voice');
+  const grouped=new Map();for(const t of segments){if(!grouped.has(t.speaker))grouped.set(t.speaker,[]);grouped.get(t.speaker).push(t);}
+  for(const [speaker,ts] of grouped){
+   if(speaker==='Unidentified speaker')continue;
+   const group=document.createElement('div');group.className='item';samples.append(group);text(group,'strong',speaker);
+   const candidates=ts.filter(t=>Number.isFinite(t.start)&&t.text.length>=30),example=candidates[0]||ts[0];
+   if(Number.isFinite(example.start)){const listen=text(group,'button','Listen at '+fmt(example.start),'secondary');listen.style.marginLeft='8px';listen.onclick=()=>{let video=row.querySelector('video');if(!video){video=document.createElement('video');video.controls=true;video.preload='metadata';video.playsInline=true;video.style.cssText='width:100%;max-height:55vh';video.src=item.url;group.append(video);}video.hidden=false;video.scrollIntoView({block:'nearest'});const seek=()=>{video.currentTime=example.start;video.play().catch(()=>{});};if(video.readyState>=1)seek();else video.addEventListener('loadedmetadata',seek,{once:true});};}
+   text(group,'p',example.text.slice(0,400),'small');
   }
-  const action=text(review,'button','Confirm speakers & save transcript');
-  const resultArea=document.createElement('div');review.append(resultArea);
-  action.onclick=async()=>{
-   if(!valid()||action.disabled)return;
-   const map=new Map(fields.map(f=>[f.speaker,f.input.value.trim()]));
-   const names=[...map.values()].filter(Boolean);
-   if(!names.length||new Set(names.map(n=>n.toLowerCase())).size!==names.length||names.some(n=>/[:\r\n]/.test(n))){status.textContent='Enter distinct participant names without colons or line breaks.';return;}
-   if(!confirm('Confirm these speaker identities. Unnamed speech will be excluded. Save the reviewed transcript privately?'))return;
-   const mapped=turns.filter(t=>map.get(t.speaker)).map(t=>({speaker:map.get(t.speaker),text:t.text.replace(/\s+/g,' ')}));
-   const plain=mapped.map(t=>t.speaker+': '+t.text).join('\n\n')+'\n';
-   resultArea.replaceChildren();const actions=document.createElement('div');actions.className='actions';resultArea.append(actions);
-   const preview=text(resultArea,'div',plain,'dialogue');preview.style.whiteSpace='pre-wrap';preview.hidden=true;
-   const read=text(actions,'button','Read transcript');read.onclick=()=>{preview.hidden=!preview.hidden;read.textContent=preview.hidden?'Read transcript':'Hide transcript';};
-   const download=text(actions,'button','Download TXT','secondary');download.onclick=()=>downloadText(plain);
-   action.disabled=true;
-   try{const saved=await ensureSaved(r,item.sessionId||item.id,plain);if(!saved)return;if(!valid())return;approved=true;remember('');status.textContent='Qwen transcript saved privately. Choose the student for AI feedback.';fields.forEach(f=>f.input.disabled=true);mountFeedback(resultArea,actions,mapped,{savedId:saved.id},r.topic,()=>valid()&&approved);await refreshSaved();}
-   catch(e){if(valid())status.textContent='Transcript recovered, but saving failed: '+(e.message||e)+'. Download TXT to keep it.';}
-   finally{if(valid()&&!approved)action.disabled=false;}
-  };
+  mountFeedback(review,actions,savedTurns(plain),{savedId:saved.id},r.topic,()=>valid()&&ready,true);
+ }
+ async function storeResult(){
+  const plain=turns.map(t=>t.speaker+': '+t.text.replace(/\s+/g,' ')).join('\n\n')+'\n';
+  // This storage is covered by the explicit transcription consent; use a separate key
+  // so an existing named or Cloudflare transcript is never overwritten.
+  const values={teacher_id:uid,source_key:sourceKey,topic:String(r.topic||'Webilang lesson').slice(0,160),lesson_date:new Date(r.created).toISOString(),transcript:plain};
+  const {data,error}=await auth.from(TABLE).upsert(values,{onConflict:'teacher_id,source_key'}).select('id,transcript').single();
+  if(error)throw error;if(!valid())return;
+  showReview(data,turns);void refreshSaved();
  }
  async function poll(){
-  if(!valid()||busy||!job)return;busy=true;check.disabled=true;stop();
+  if(!valid()||busy||!job||ready)return;busy=true;check.disabled=true;stop();
   try{const result=await call('qwenRecoveryStatus',{job});if(!valid())return;
-   if(result.status==='PENDING'||result.status==='RUNNING'){status.textContent='Qwen is '+(result.status==='PENDING'?'queued':'transcribing')+'. You can reopen this archive and resume checking.';schedule();}
-   else if(result.status==='SUCCEEDED'&&Array.isArray(result.turns)&&result.turns.length){turns=result.turns;status.textContent='Qwen transcription ready. Review speaker identities before saving.';check.hidden=true;showReview();}
-   else{remember('');start.disabled=false;check.hidden=true;status.textContent=result.error||'Qwen could not recover the recording. Try the alternative recovery.';}
-  }catch(e){if(valid()){status.textContent=(e.message||e)+' Use Check Qwen status to retry, or reset the task if it expired.';check.hidden=false;}}
+   if(result.status==='PENDING'||result.status==='RUNNING'){status.textContent='Qwen is '+(result.status==='PENDING'?'queued':'transcribing')+'…';schedule();}
+   else if(result.status==='SUCCEEDED'&&Array.isArray(result.turns)&&result.turns.length){turns=result.turns;status.textContent='Transcription complete. Saving privately…';await storeResult();}
+   else{remember('');start.disabled=false;check.hidden=true;reset.hidden=true;status.textContent=result.error||'Qwen could not recover the recording. Try the alternative recovery.';}
+  }catch(e){if(valid()){status.textContent=(e.message||e)+' · Check status to retry.';check.hidden=false;if(turns.length){const down=text(controls,'button','Download transcript TXT','secondary');down.onclick=()=>downloadText(turns.map(t=>t.speaker+': '+t.text).join('\n\n'));}}}
   finally{busy=false;check.disabled=false;}
  }
  check.onclick=()=>void poll();
- const reset=text(controls,'button','Reset recovery task','secondary');reset.hidden=!job;
- reset.onclick=()=>{if(busy||approved||!confirm('Forget the current task? Starting another task may incur additional API charges.'))return;stop();remember('');review.replaceChildren();check.hidden=true;reset.hidden=true;start.disabled=false;status.textContent='Ready to start another recovery.';};
- start.onclick=async()=>{
-  if(!valid()||busy||job)return;
-  if(!confirm('Send this private lesson recording link to Alibaba Cloud Qwen for transcription? Confirm you have participant permission. This may incur API charges.'))return;
+ const reset=text(controls,'button','Reset task','secondary');reset.hidden=!job;
+ reset.onclick=()=>{if(busy||ready||!confirm('Forget the current task? Starting another task may incur API charges.'))return;stop();remember('');review.replaceChildren();check.hidden=true;reset.hidden=true;start.disabled=false;status.textContent='Ready to start another recovery.';};
+ async function begin(automatic=false){
+  if(!valid()||busy||job||ready)return;
+  if(!automatic&&!confirm('Send this recording to Alibaba Cloud Qwen and save the transcript privately in Webilang? Confirm participant permission. API charges may apply.'))return;
   busy=true;start.disabled=true;
-  try{const result=await call('qwenRecoveryStart',{consent:true});if(!valid())return;if(!result.job)throw Error('No recovery task returned.');remember(result.job);check.hidden=false;reset.hidden=false;status.textContent='Qwen recovery submitted.';schedule();}
+  try{const result=await call('qwenRecoveryStart',{consent:true});if(!valid())return;if(!result.job)throw Error('No recovery task returned.');remember(result.job);check.hidden=false;reset.hidden=false;status.textContent='Qwen transcription submitted.';schedule();}
   catch(e){if(valid()){status.textContent=e.message||String(e);start.disabled=false;}}
   finally{busy=false;}
- };
- if(job){start.disabled=true;check.hidden=false;status.textContent='Existing Qwen recovery found. Checking status…';schedule();}
- const alternative=document.createElement('details');section.append(alternative);text(alternative,'summary','Alternative recovery (OpenAI, if Qwen fails)');mountRecovery(alternative,r,item,gen);
+ }
+ start.onclick=()=>void begin(false);
+ const alternative=document.createElement('details');section.append(alternative);text(alternative,'summary','Alternative recovery (OpenAI)');mountRecovery(alternative,r,item,gen);
+ queueMicrotask(async()=>{
+  if(!valid())return;start.disabled=true;
+  try{const {data,error}=await auth.from(TABLE).select('id,transcript').eq('teacher_id',uid).eq('source_key',sourceKey).maybeSingle();
+   if(!valid())return;if(error)throw error;
+   if(data?.transcript){showReview(data,savedTurns(data.transcript));return;}
+  }catch(e){if(!valid())return;status.textContent='Private transcript storage unavailable: '+(e.message||e);start.disabled=false;return;}
+  if(job){check.hidden=false;reset.hidden=false;status.textContent='Existing Qwen task found…';void poll();}
+  else{start.disabled=false;if(auto&&autoQwenEnabled())void begin(true);}
+ });
 }
 
-async function loadFiles(r,root,btn,gen){if(!owner||gen!==generation)return;btn.disabled=true;root.replaceChildren();text(root,'p','Checking Cloudflare recording and transcript status…','small');
+async function loadFiles(r,root,btn,gen,auto=false){if(!owner||gen!==generation)return;btn.disabled=true;root.replaceChildren();text(root,'p','Checking Cloudflare recording and transcript status…','small');
  try{const {data,error}=await auth.auth.getSession();if(error||!data.session?.access_token||data.session.user.id!==owner)throw Error('Sign in again to retrieve files.');
  const res=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({action:'lessonArchive',archive:r.proof})});const result=await res.json();
  if(gen!==generation)return;if(!res.ok)throw Error(result.error||'Unable to retrieve files.');root.replaceChildren();
  const recordings=Array.isArray(result.recordings)?result.recordings:[],transcripts=Array.isArray(result.transcripts)?result.transcripts:[];
  if(!recordings.length)text(root,'p','No recording returned yet. After everyone leaves, check again. If it remains empty, verify the Cloudflare recording configuration.','small');
- for(const item of recordings){const row=document.createElement('div');row.className='item';text(row,'strong','Video · '+String(item.status||'Unknown'));text(row,'p',stamp(item.started)+(item.ended?' – '+stamp(item.ended):''),'small');if(item.url&&item.status==='UPLOADED'){link(row,'Download / watch video',item.url);const play=text(row,'button','Play here','secondary');play.style.marginLeft='8px';const playback=text(row,'p','','small');play.onclick=()=>{if(gen!==generation)return;let video=row.querySelector('video');if(video){video.hidden=!video.hidden;if(video.hidden)video.pause();play.textContent=video.hidden?'Play here':'Hide video';return;}video=document.createElement('video');video.controls=true;video.preload='metadata';video.playsInline=true;video.style.cssText='width:100%;max-height:65vh;margin-top:12px;background:#111';video.onerror=()=>{playback.textContent='The browser could not load this video. Try Download / watch video or Check recording and transcript to refresh the link.';};video.onloadedmetadata=()=>{playback.textContent='';};video.src=item.url;row.append(video);play.textContent='Hide video';};const saveVideo=text(storageTools(row,'Video storage'),'button','Create saved video entry','secondary');saveVideo.onclick=async()=>{saveVideo.disabled=true;try{const saved=await ensureSaved(r,item.sessionId||item.id);if(saved){await refreshSaved();$('savedLessons').scrollIntoView({behavior:'smooth'});}}catch(e){text(row,'p',e.message||String(e),'error');}finally{saveVideo.disabled=false;}};if(item.expiry)text(row,'p','Link expires '+stamp(item.expiry)+'. If opening fails, check recording and transcript again.','small');mountQwenRecovery(row,r,item,gen);}else text(row,'p','Video is not ready to download.','small');root.append(row);}
+ for(const item of recordings){const row=document.createElement('div');row.className='item';text(row,'strong','Video · '+String(item.status||'Unknown'));text(row,'p',stamp(item.started)+(item.ended?' – '+stamp(item.ended):''),'small');if(item.url&&item.status==='UPLOADED'){link(row,'Download / watch video',item.url);const play=text(row,'button','Play here','secondary');play.style.marginLeft='8px';const playback=text(row,'p','','small');play.onclick=()=>{if(gen!==generation)return;let video=row.querySelector('video');if(video){video.hidden=!video.hidden;if(video.hidden)video.pause();play.textContent=video.hidden?'Play here':'Hide video';return;}video=document.createElement('video');video.controls=true;video.preload='metadata';video.playsInline=true;video.style.cssText='width:100%;max-height:65vh;margin-top:12px;background:#111';video.onerror=()=>{playback.textContent='The browser could not load this video. Try Download / watch video or Check recording and transcript to refresh the link.';};video.onloadedmetadata=()=>{playback.textContent='';};video.src=item.url;row.append(video);play.textContent='Hide video';};const saveVideo=text(storageTools(row,'Video storage'),'button','Create saved video entry','secondary');saveVideo.onclick=async()=>{saveVideo.disabled=true;try{const saved=await ensureSaved(r,item.sessionId||item.id);if(saved){await refreshSaved();$('savedLessons').scrollIntoView({behavior:'smooth'});}}catch(e){text(row,'p',e.message||String(e),'error');}finally{saveVideo.disabled=false;}};if(item.expiry)text(row,'p','Link expires '+stamp(item.expiry)+'. If opening fails, check recording and transcript again.','small');mountQwenRecovery(row,r,item,gen,auto);}else text(row,'p','Video is not ready to download.','small');root.append(row);}
  if(result.transcriptionEnabled===false)text(root,'p','Automatic transcription was disabled when this classroom was created. The video is still available; a separate transcription of the recording is needed.','small');
  for(const item of transcripts){
  const row=document.createElement('div');row.className='item';
@@ -342,9 +342,10 @@ async function loadFiles(r,root,btn,gen){if(!owner||gen!==generation)return;btn.
  else text(row,'p','The transcript could not be verified. Try checking again; no broken download link is displayed.','small');
  root.append(row);}
  if(recordings.length&&!transcripts.length)text(root,'p','Transcript retrieval can be checked after a recording is uploaded.','small');
+ if(auto&&autoQwenEnabled()&&!recordings.some(x=>x.status==='UPLOADED'))setTimeout(()=>{if(gen===generation&&root.isConnected&&autoQwenEnabled()&&!btn.disabled)void loadFiles(r,root,btn,gen,true);},12000);
  }catch(e){if(gen===generation){root.replaceChildren();text(root,'p',String(e.message||e),'error');}}finally{if(gen===generation)btn.disabled=false;}}
-function render(){const gen=++generation,root=$('lessons');root.replaceChildren();const list=records();if(!list.length){text(root,'p','No recent recorded lessons on this browser yet. Enable recording and automatic transcription when creating your next classroom.');return;}
- for(const r of list){const card=document.createElement('article');text(card,'h2',String(r.topic||'Webilang lesson'));text(card,'p',stamp(r.created),'small');const actions=document.createElement('div');actions.className='actions';const btn=document.createElement('button');btn.textContent='Check recording and transcript';const output=document.createElement('div');btn.onclick=()=>loadFiles(r,output,btn,gen);actions.append(btn);card.append(actions,output);root.append(card);}}
+function render(){const gen=++generation,root=$('lessons');root.replaceChildren();const list=records();const prefs=document.createElement('label');prefs.style.cssText='display:flex;align-items:center;gap:8px;margin:12px 0';const autoBox=document.createElement('input');autoBox.type='checkbox';autoBox.checked=autoQwenEnabled();prefs.append(autoBox,document.createTextNode('Automatically transcribe the latest lesson with Qwen'));root.append(prefs);text(root,'p','When enabled, opening this archive checks the latest recording, sends it to Qwen and saves the transcript privately. Enable only with participant permission; API charges may apply.','small');autoBox.onchange=()=>{try{localStorage.setItem('webilang.qwen.auto:'+owner,autoBox.checked?'yes':'no');}catch{}if(autoBox.checked)render();};if(!list.length){text(root,'p','No recent recorded lessons on this browser yet. Enable recording and automatic transcription when creating your next classroom.');return;}
+ for(const r of list){const card=document.createElement('article');text(card,'h2',String(r.topic||'Webilang lesson'));text(card,'p',stamp(r.created),'small');const actions=document.createElement('div');actions.className='actions';const btn=document.createElement('button');btn.textContent='Check recording and transcript';const output=document.createElement('div');btn.onclick=()=>loadFiles(r,output,btn,gen,autoQwenEnabled());actions.append(btn);card.append(actions,output);root.append(card);if(r===list[0]&&autoQwenEnabled())void loadFiles(r,output,btn,gen,true);}}
 async function verify(){const gen=++generation;++cloudEpoch;owner='';cloudReady=false;for(const upload of activeUploads)void upload.abort();activeUploads.clear();$('savedLessons').replaceChildren();$('savedStatus').textContent='';$('lessons').replaceChildren();$('refresh').disabled=true;try{const {data:{user},error}=await auth.auth.getUser();if(gen!==generation)return;if(error||!user)throw Error('Sign in to your Webilang teacher account first.');const {data,error:err}=await auth.from('webilang_admins').select('user_id').eq('user_id',user.id).maybeSingle();if(gen!==generation)return;if(err||!data)throw Error('This page requires a verified Webilang administrator account.');owner=user.id;$('status').textContent='Verified teacher account';$('refresh').disabled=false;render();void refreshSaved();}catch(e){if(gen===generation)$('status').textContent=String(e.message||e);}}
 $('refresh').onclick=()=>{render();void refreshSaved();};auth.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'){++generation;owner='';$('lessons').replaceChildren();$('refresh').disabled=true;$('status').textContent='Signed out.';}else if(event==='SIGNED_IN'&&!owner)queueMicrotask(verify);});verify();
 </script></body></html>
