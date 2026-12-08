@@ -202,15 +202,53 @@ function cleanTranscriptCsv(input){
  }
  return lines;
 }
-async function readTranscriptCsv(id){
- const t=await cfGet('/sessions/'+encodeURIComponent(id)+'/transcript?format=CSV');
+function transcriptTurn(speaker,speech){
+ if(typeof speaker!=='string'||!speaker.trim()||typeof speech!=='string'||!speech.trim())throw Error('Missing speaker or speech');
+ return {speaker:speaker.trim().replace(/[\r\n]/g,' ').slice(0,120),text:speech.trim()};
+}
+function cleanTranscriptJson(input){
+ const rows=JSON.parse(input.replace(/^\uFEFF/,''));
+ if(!Array.isArray(rows))throw Error('Unexpected JSON transcript structure');
+ return rows.filter(r=>typeof r?.sentence==='string'&&r.sentence.trim()).map(r=>transcriptTurn(r.peerData?.displayName,r.sentence));
+}
+function cleanTranscriptSrt(input){
+ const turns=[];
+ for(const block of input.replace(/^\uFEFF/,'').trim().split(/\r?\n\s*\r?\n/)){
+  const lines=block.split(/\r?\n/),i=lines.findIndex(l=>/^\s*\d{2}:\d{2}:\d{2}[,.]\d{3}\s+-->/.test(l));
+  if(i<0)continue;
+  const speech=lines.slice(i+1).join('\n'),match=speech.match(/^([^:\r\n]{1,120}):\s*([\s\S]+)$/);
+  if(!match)throw Error('Subtitle has no reliable speaker label');
+  turns.push(transcriptTurn(match[1],match[2]));
+ }
+ return turns;
+}
+async function readTranscriptFormat(id,format){
+ const t=await cfGet('/sessions/'+encodeURIComponent(id)+'/transcript?format='+format);
  const u=new URL(t?.transcript_download_url||'');
  if(u.protocol!=='https:'||u.username||u.password||u.port||!u.hostname.endsWith('.r2.cloudflarestorage.com'))throw Error('Transcript link unavailable');
  const response=await fetch(u.href,{redirect:'error',signal:AbortSignal.timeout(10000)});
- if(!response.ok||/(xml|html)/i.test(response.headers.get('content-type')||''))throw Error('Transcript is not ready');
- const max=2*1024*1024;let total=0;const chunks=[];const reader=response.body.getReader();
- try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>max)throw Error('Transcript exceeds preview size');chunks.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});}
- return cleanTranscriptCsv(Buffer.concat(chunks).toString('utf8'));
+ if(!response.ok||/(xml|html)/i.test(response.headers.get('content-type')||''))throw Error('Download failed (HTTP '+response.status+')');
+ const max=8*1024*1024;let total=0;const chunks=[];const stream=response.body.getReader();
+ try{while(true){const {done,value}=await stream.read();if(done)break;total+=value.byteLength;if(total>max)throw Error('Transcript exceeds preview size');chunks.push(Buffer.from(value));}}finally{await stream.cancel().catch(()=>{});}
+ const input=Buffer.concat(chunks).toString('utf8');
+ const turns=format==='JSON'?cleanTranscriptJson(input):format==='SRT'?cleanTranscriptSrt(input):cleanTranscriptCsv(input);
+ if(!turns.length)throw Error('No speech was transcribed');
+ if(turns.some(t=>!t.speaker||t.speaker==='Speaker'))throw Error('Transcript is missing speaker names');
+ return turns;
+}
+async function readLessonTranscript(id,preferred){
+ const formats=['CSV','JSON','SRT'];
+ const ordered=formats.includes(preferred)?[preferred,...formats.filter(f=>f!==preferred)]:formats;
+ const failures=[];
+ const settled=await Promise.allSettled(ordered.map(format=>readTranscriptFormat(id,format)));
+ for(let i=0;i<settled.length;i++){
+  const result=settled[i];
+  if(result.status==='fulfilled')return result.value;
+  const err=result.reason;
+  const detail=String(err?.message||'').match(/^(?:Cloudflare request failed \(HTTP \d+\)|Download failed \(HTTP \d+\)|Transcript link unavailable|Transcript exceeds preview size|No speech was transcribed|Unexpected transcript format|Incomplete transcript file|Incomplete transcript row|Unexpected JSON transcript structure|Missing speaker or speech|Subtitle has no reliable speaker label|Transcript is missing speaker names)$/)?.[0]||'Unable to download or parse file';
+  failures.push(ordered[i]+': '+detail);
+ }
+ throw Error('Could not read the speaker-labelled transcript. '+failures.join('; ')+'. Try checking again or download the original file.');
 }
 
 async function cfPost(path, body, method='POST') {
@@ -489,7 +527,7 @@ module.exports = async function handler(req, res) {
         if(typeof id!=='string'||! /^[0-9a-f-]{36}$/i.test(id))return res.status(400).json({error:'Invalid lesson session.'});
         const rows=await cfGet('/recordings?meeting_id='+encodeURIComponent(proof.m)+'&per_page=25');
         if(!Array.isArray(rows)||!rows.some(x=>x.session_id===id&&x.status==='UPLOADED'))return res.status(403).json({error:'Transcript does not belong to this lesson.'});
-        turns=await readTranscriptCsv(id);
+        try{turns=await readLessonTranscript(id,body.format);}catch(e){return res.status(409).json({error:e.message});}
         topic=String(body.topic||topic).slice(0,160);
       }
       const speaker=String(body.speaker||'').slice(0,120),language=body.language==='Russian'?'Russian':'English';
@@ -540,9 +578,9 @@ module.exports = async function handler(req, res) {
       const rows=await cfGet('/recordings?meeting_id='+encodeURIComponent(proof.m)+'&per_page=25');
       if(!Array.isArray(rows)||!rows.some(x=>x.session_id===id&&x.status==='UPLOADED'))return res.status(403).json({error:'Transcript does not belong to this lesson.'});
       try{
-        const turns=await readTranscriptCsv(id);
+        const turns=await readLessonTranscript(id,body.format);
         return res.status(200).json({turns});
-      }catch(e){return res.status(409).json({error:'Readable transcript is not available yet. Check again or use the original file.'});}
+      }catch(e){return res.status(409).json({error:e.message});}
     }
     if(body.action==='lessonArchive'){
       const teacher=await classroomTeacher(req);
@@ -551,7 +589,13 @@ module.exports = async function handler(req, res) {
       if(!proof||proof.o!==teacher.user.id)return res.status(403).json({error:'This lesson archive belongs to another teacher or its access period expired.'});
       const rows=await cfGet('/recordings?meeting_id='+encodeURIComponent(proof.m)+'&per_page=25');
       if(!Array.isArray(rows))throw Error('Unexpected recordings response');
-      const recordings=rows.filter(x=>x&&typeof x.id==='string').slice(0,25).map(x=>({id:x.id,status:x.status,sessionId:x.session_id,started:x.started_time,ended:x.stopped_time,url:downloadLink(x.download_url),expiry:x.download_url_expiry}));
+      const recordings=await Promise.all(rows.filter(x=>x&&typeof x.id==='string').slice(0,25).map(async x=>{
+        let details=x;
+        if(x.status==='UPLOADED'&&/^[0-9a-f-]{36}$/i.test(x.id)){
+          try{const fresh=await cfGet('/recordings/'+encodeURIComponent(x.id));if(fresh?.id===x.id)details={...x,...fresh};}catch(e){}
+        }
+        return {id:x.id,status:details.status||x.status,sessionId:details.session_id||x.session_id,started:details.started_time||x.started_time,ended:details.stopped_time||x.stopped_time,url:downloadLink(details.download_url)||downloadLink(x.download_url),expiry:details.download_url_expiry||x.download_url_expiry};
+      }));
       const ids=[...new Set(recordings.filter(x=>x.status==='UPLOADED'&&typeof x.sessionId==='string'&&/^[0-9a-f-]{36}$/i.test(x.sessionId)).map(x=>x.sessionId))].slice(0,5);
       let transcriptionEnabled=null;
       try{const meeting=await cfGet('/meetings/'+encodeURIComponent(proof.m));if(typeof meeting?.transcribe_on_end==='boolean')transcriptionEnabled=meeting.transcribe_on_end;}catch(e){}
