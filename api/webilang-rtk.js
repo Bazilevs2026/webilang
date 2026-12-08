@@ -261,6 +261,51 @@ function safeRecordingUrl(value){
  if(u.protocol!=='https:'||u.username||u.password||u.port||!u.hostname.endsWith('.r2.cloudflarestorage.com'))throw Error('Unsupported private recording host.');
  return u.href;
 }
+
+function qwenRecoveryConfig(){
+ const key=process.env.ALIBABA_QWEN_API_KEY||process.env.DASHSCOPE_API_KEY,workspace=process.env.ALIBABA_QWEN_WORKSPACE_ID;
+ if(!key||!/^ws-[a-zA-Z0-9]+$/.test(workspace||''))throw Error('Qwen recovery is not configured. Check the existing Qwen API key and workspace.');
+ return {key,base:'https://'+workspace+'.ap-southeast-1.maas.aliyuncs.com/api/v1'};
+}
+function qwenRecoveryToken(proof,recording,task){
+ const payload=b64u(JSON.stringify({m:proof.m,o:proof.o,r:recording,j:task,e:Math.floor(Date.now()/1000)+INVITE_SECONDS}));
+ return payload+'.'+signature('qwen-recovery:'+payload);
+}
+function qwenError(data,status){
+ const code=String(data?.code||data?.output?.code||data?.output?.results?.[0]?.code||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,100);
+ return 'Qwen transcription failed'+(status?' (HTTP '+status+')':'')+(code?' · '+code:'')+'. Check recording access, model availability and mono audio requirements.';
+}
+async function qwenRecoveryRequest(config,path,body){
+ const response=await fetch(config.base+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+config.key,...(body?{'Content-Type':'application/json','X-DashScope-Async':'enable'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000),redirect:'error'});
+ const data=await response.json();if(!response.ok||data.code)throw Error(qwenError(data,response.status));return data;
+}
+function qwenRecoveryTurns(result){
+ const tracks=result?.transcripts;
+ if(!Array.isArray(tracks))throw Error('Unexpected Qwen transcript format.');
+ const turns=[];
+ for(const track of tracks)for(const sentence of (Array.isArray(track?.sentences)?track.sentences:[])){
+  const speech=typeof sentence?.text==='string'?sentence.text.trim():'';
+  if(!speech)continue;
+  const start=sentence.begin_time,end=sentence.end_time;
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<start)throw Error('Qwen returned invalid speech timestamps.');
+  const id=sentence.speaker_id;
+  turns.push({speaker:Number.isInteger(id)&&id>=0?'Speaker '+(id+1):'Unidentified speaker',text:speech,start:start/1000,end:end/1000});
+ }
+ if(!turns.length)throw Error('Qwen returned no recognized speech.');
+ if(!turns.some(t=>t.speaker!=='Unidentified speaker'))throw Error('Qwen returned no speaker labels. The recording may require mono audio. Use the alternative recovery option.');
+ if(turns.length>20000)throw Error('Transcript is too long to review in one session.');
+ return turns.sort((a,b)=>a.start-b.start);
+}
+async function qwenRecoveryResult(url){
+ const u=new URL(url||'');
+ if(u.protocol!=='https:'||u.username||u.password||u.port||!/(^|\.)aliyuncs\.com$|(^|\.)alibabacloud\.com$|(^|\.)dashscope\.com$|(^|\.)qwencloud\.com$/.test(u.hostname))throw Error('Unexpected Qwen result storage host.');
+ const response=await fetch(u.href,{redirect:'error',signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw Error('Qwen transcript download failed (HTTP '+response.status+').');
+ const reader=response.body.getReader(),chunks=[];let total=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>16*1024*1024)throw Error('Qwen result exceeds size limit.');chunks.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});}
+ return qwenRecoveryTurns(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+}
+
 async function extractRecoveryAudio(url,start,duration){
  const binary=require('ffmpeg-static');
  if(!binary)throw Error('Audio extractor is not installed.');
@@ -563,6 +608,42 @@ module.exports = async function handler(req, res) {
         status=active?.status||'UNKNOWN';
       }
       return res.status(200).json({status});
+    }
+    if(body.action==='qwenRecoveryStart'||body.action==='qwenRecoveryStatus'){
+      const teacher=await classroomTeacher(req);
+      if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
+      const proof=verifySigned(body.archive,'archive');
+      if(!proof||proof.o!==teacher.user.id)return res.status(403).json({error:'This lesson belongs to another teacher or its access period expired.'});
+      const id=body.recordingId;
+      if(typeof id!=='string'||! /^[a-zA-Z0-9_-]{1,120}$/.test(id))return res.status(400).json({error:'Invalid recording.'});
+      try{
+        const config=qwenRecoveryConfig();
+        if(body.action==='qwenRecoveryStart'){
+          if(body.consent!==true)return res.status(400).json({error:'Confirm permission to process the recording with Qwen.'});
+          const rows=await cfGet('/recordings?meeting_id='+encodeURIComponent(proof.m)+'&per_page=25');
+          const recording=Array.isArray(rows)?rows.find(x=>x.id===id&&x.status==='UPLOADED'):null;
+          if(!recording)return res.status(403).json({error:'Recording does not belong to this lesson.'});
+          const duration=(new Date(recording.stopped_time).getTime()-new Date(recording.started_time).getTime())/1000;
+          if(!Number.isFinite(duration)||duration<=0||duration>7200)return res.status(400).json({error:'Qwen speaker-labelled recovery supports recordings up to two hours. Use the alternative for longer recordings.'});
+          let url=recording.download_url;
+          try{const fresh=await cfGet('/recordings/'+encodeURIComponent(id));if(fresh?.id===id&&fresh.download_url)url=fresh.download_url;}catch{}
+          const data=await qwenRecoveryRequest(config,'/services/audio/asr/transcription',{model:'qwen-audio-3.1-asr-flash-filetrans',input:{file_urls:[safeRecordingUrl(url)]},parameters:{diarization_enabled:true}});
+          const task=data.output?.task_id;
+          if(typeof task!=='string'||! /^[a-zA-Z0-9_-]{1,120}$/.test(task))throw Error('Qwen did not return a transcription task.');
+          return res.status(200).json({job:qwenRecoveryToken(proof,id,task),status:'PENDING'});
+        }
+        const job=verifySigned(body.job,'qwen-recovery');
+        if(!job||job.o!==teacher.user.id||job.m!==proof.m||job.r!==id||typeof job.j!=='string'||! /^[a-zA-Z0-9_-]{1,120}$/.test(job.j))return res.status(403).json({error:'Recovery task is invalid or expired.'});
+        const data=await qwenRecoveryRequest(config,'/tasks/'+encodeURIComponent(job.j));
+        const status=data.output?.task_status;
+        if(status==='PENDING'||status==='RUNNING')return res.status(200).json({status});
+        if(status!=='SUCCEEDED')return res.status(200).json({status:'FAILED',error:qwenError(data)});
+        const result=data.output?.results?.find(x=>x.subtask_status==='SUCCEEDED'&&x.transcription_url);
+        if(!result)return res.status(200).json({status:'FAILED',error:qwenError(data)});
+        const turns=await qwenRecoveryResult(result.transcription_url);
+        if(Buffer.byteLength(JSON.stringify(turns))>2*1024*1024)throw Error('Transcript is too long to review in one session.');
+        return res.status(200).json({status:'SUCCEEDED',turns});
+      }catch(e){return res.status(409).json({error:String(e.message||'Qwen recovery failed.').slice(0,250)});}
     }
     if(body.action==='recoverTranscriptChunk'){
       const teacher=await classroomTeacher(req);
