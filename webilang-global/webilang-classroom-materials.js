@@ -158,7 +158,7 @@
   const permitted=materialReady(),box=el('wlMaterialLiveConsent'),label=el('wlMaterialLiveStatus'),toggle=el('wlMaterialLive'),v=view();
   box.classList.toggle('hidden',!permitted);toggle.checked=el('wlMaterialConsent').checked;
   const ready=!!v&&!v.privateView||state.kind==='slides';
-  label.textContent=!permitted?'':!toggle.checked?'AI view off':!ready?'AI view paused · no public section':'AI view · '+(v?.name||'Slide');
+  label.textContent=!permitted?'':!toggle.checked?'AI view off':!ready?'AI view paused · no public section':'AI view · '+(v?.name||'Slide')+(window.classroomFollow?.hasSelection?.()?' · highlight selected':'');
   const ask=el('wlAskMaterial');ask.disabled=!permitted||!toggle.checked||!ready||!window.classroomKostya?.canAskMaterial?.();
   el('wlMaterialAwareness').textContent=toggle.checked&&ready&&permitted?'AI can read this lesson section and selected text when responding.':toggle.checked?'No readable public course section.':'AI material reading is off.';
  }
