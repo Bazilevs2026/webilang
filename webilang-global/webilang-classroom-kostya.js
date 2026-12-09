@@ -11,7 +11,7 @@
  function clearScreen(){if(screenPreview){screenPreview.pause();screenPreview.srcObject=null;}screenPreview=null;screenTrack=null;el('chazScreenConsent').checked=false;el('chazScreenStatus').textContent='';}
  function syncScreen(){const t=api?.self?.screenShareEnabled===true?api.self.screenShareTracks?.video:null;const live=!!bot&&host()&&t?.readyState==='live';el('chazScreenConsent').disabled=!live;if(!live||screenTrack&&screenTrack!==t)clearScreen();if(live&&!screenTrack){screenTrack=t;el('chazScreenStatus').textContent='Screen sharing active';}if(live&&el('chazScreenConsent').checked&&!screenPreview){const v=document.createElement('video');v.muted=true;v.playsInline=true;v.srcObject=new MediaStream([t]);screenPreview=v;v.play().catch(()=>{});}}
  el('chazScreenConsent').onchange=()=>{if(!el('chazScreenConsent').checked&&screenPreview){screenPreview.pause();screenPreview.srcObject=null;screenPreview=null;}syncScreen();};
- function screenContext(){const v=screenPreview,t=screenTrack;if(!host()||!botJoined()||!el('chazScreenConsent').checked||!api.self.screenShareEnabled||api.self.screenShareTracks?.video!==t||t?.readyState!=='live'||t.muted||!v||v.readyState<2||!v.videoWidth)return {};try{const canvas=document.createElement('canvas'),scale=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));canvas.width=Math.max(1,Math.round(v.videoWidth*scale));canvas.height=Math.max(1,Math.round(v.videoHeight*scale));canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height);const screenImage=canvas.toDataURL('image/jpeg',.72);return screenImage.length<=420000?{screenImage,screenConsent:true}:{};}catch{return {};}}
+ function screenContext(){const v=screenPreview,t=screenTrack;if(!host()||!botJoined()||!el('chazScreenConsent').checked||!api.self.screenShareEnabled||api.self.screenShareTracks?.video!==t||t?.readyState!=='live'||t.muted||!v||v.readyState<2||!v.videoWidth)return {};try{const canvas=document.createElement('canvas'),scale=Math.min(1,1920/Math.max(v.videoWidth,v.videoHeight));canvas.width=Math.max(1,Math.round(v.videoWidth*scale));canvas.height=Math.max(1,Math.round(v.videoHeight*scale));canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height);let screenImage=canvas.toDataURL('image/jpeg',.82);if(screenImage.length>750000)screenImage=canvas.toDataURL('image/jpeg',.56);if(screenImage.length>750000){el('chazScreenStatus').textContent='Screen image too large; try a smaller window.';return {};}el('chazScreenStatus').textContent='AI received a current shared-screen image for this turn.';return {screenImage,screenConsent:true};}catch{return {};}}
  const profiles={chaz:{name:'Chaz',language:'en'},kostya:{name:'Kostya',language:'en'},nova:{name:'Nova',language:'en'}};let selected='chaz';const teacherName=()=>profiles[selected].name;
  function ruleKey(){return 'webilang.'+selected+'.approved.v1';}
  function selectTeacher(id){if(phase!=='idle'||!profiles[id])return;selected=id;el('wlSelectedTeacher').textContent=teacherName()+' · AI';el('kostyaInvite').textContent='Invite '+teacherName();el('kostyaRemove').textContent='Remove '+teacherName();el('kostyaPrompt').placeholder='Ask '+teacherName()+'…';el('kostyaAsk').textContent='Send to '+teacherName();el('kostyaLanguage').value=profiles[id].language;el('chazTrainContext').value='';el('chazTrainResponse').value='';el('chazTrainStatus').textContent='Only approved rules are saved on this browser.';renderChazRules();status('Invite Chaz to join.');sync();}
@@ -24,7 +24,7 @@
   const joined=host();syncScreen();syncParticipantMemory();el('kostyaPilot').classList.toggle('hidden',!joined);
   if(!joined){if(phase!=='idle'&&phase!=='removing')void remove();return;}
   const key=peers().map(p=>p.userId||p.id).sort().join('|');
-  if(key!==peerKey){peerKey=key;clearParticipantMemory(true);clearScreen();clearQuestion();stopHead();el('chazAutoHead').checked=false;el('kostyaConsent').checked=false;el('chazVoiceConsent').checked=false;stopVoice('Participants changed · obtain agreement again.');if(clip)finishClip(true);}
+  if(key!==peerKey){peerKey=key;clearParticipantMemory(true);clearScreen();el('wlMaterialConsent').checked=false;el('wlMaterialAwareness').textContent='';clearQuestion();stopHead();el('chazAutoHead').checked=false;el('kostyaConsent').checked=false;el('chazVoiceConsent').checked=false;stopVoice('Participants changed · obtain agreement again.');if(clip)finishClip(true);}
   if(bot&&phase==='ready'&&!botJoined())status('Chaz is waiting to join or reconnect. Check meeting controls.');
   document.querySelectorAll('[data-teacher]').forEach(b=>{b.disabled=phase!=='idle';b.setAttribute('aria-pressed',String(b.dataset.teacher===selected));});el('kostyaInvite').disabled=phase!=='idle';el('kostyaInvite').classList.toggle('hidden',phase!=='idle');el('kostyaRemove').classList.toggle('hidden',phase==='idle');
   el('kostyaRemove').disabled=phase==='idle'||phase==='removing';
@@ -85,7 +85,7 @@
  function stopSpeaking(){const s=source;source=null;if(s){try{s.stop()}catch{}try{s.disconnect()}catch{}}if(phase==='speaking'){phase='ready';status('Chaz stopped speaking.');}clearQuestion();stopVoice('Listening paused.');sync();}
  async function remove(){
   if(phase==='removing')return;
-  ++generation;phase='removing';greeted=false;greetingPending=false;warmupRemaining=0;warmupTotal=0;clearParticipantMemory(false);clearScreen();lessonActive=false;activeTopic='';clearQuestion();stopHead();el('chazAutoHead').checked=false;el('chazLessonStatus').textContent='No active mini-lesson';stopVoice();++gestureEpoch;gesture='';gestureBusy=false;el('chazGestureStatus').textContent='No gesture selected';el('chazVoiceConsent').checked=false;controller?.abort();controller=null;
+  ++generation;phase='removing';greeted=false;greetingPending=false;warmupRemaining=0;warmupTotal=0;clearParticipantMemory(false);clearScreen();el('wlMaterialConsent').checked=false;lessonActive=false;activeTopic='';clearQuestion();stopHead();el('chazAutoHead').checked=false;el('chazLessonStatus').textContent='No active mini-lesson';stopVoice();++gestureEpoch;gesture='';gestureBusy=false;el('chazGestureStatus').textContent='No gesture selected';el('chazVoiceConsent').checked=false;controller?.abort();controller=null;
   if(clip)finishClip(true);stopSpeaking();
   const client=bot,c=ctx,d=out,v=avatar;bot=null;ctx=null;out=null;botId='';history=[];avatar=null;avatarNotice='';v?.dispose();
   el('kostyaConsent').checked=false;el('kostyaPrompt').value='';el('kostyaAnswer').textContent='';
@@ -134,7 +134,7 @@
   try{
    await ctx.resume();
    if(lessonActive&&!opening&&(!followup||warmupTurn===0))rememberTopic(message);
-   const r=opening?{reply:openingLine(language,peers().length>0,privateAI?[{name:el('name').value.trim().slice(0,42)}]:participantMemory())}:await request('kostyaReply',{message,topic,privatePlan:privateAI?aiConfig?.plan:null,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:Number(el('chazLessonMinutes').value),approvedRules:privateAI?[]:readApproved(),chazRules:privateAI?[]:readChazRules(),gestureAnswer:options.gestureAnswer||null,greetingFollowup:followup,warmupRemaining:warmupTurn,warmupTotal,participantMemory:participantMemory(),memoryConsent:activeProfiles.size>0,...(!socialOnly?window.classroomMaterials?.aiContext():{}),...(!socialOnly?screenContext():{})},false,controller.signal);
+   const r=opening?{reply:openingLine(language,peers().length>0,privateAI?[{name:el('name').value.trim().slice(0,42)}]:combinedMemory())}:await request('kostyaReply',{message,topic,privatePlan:privateAI?aiConfig?.plan:null,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:Number(el('chazLessonMinutes').value),approvedRules:privateAI?[]:readApproved(),chazRules:privateAI?[]:readChazRules(),gestureAnswer:options.gestureAnswer||null,greetingFollowup:followup,warmupRemaining:warmupTurn,warmupTotal,participantMemory:combinedMemory(),memoryConsent:combinedMemory().length>0,...(!socialOnly?window.classroomMaterials?.aiContext():{}),...(!socialOnly?screenContext():{})},false,controller.signal);
    if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
    if(r.materialAction){
     const changed=await window.classroomMaterials?.executeAI(r.materialAction);
@@ -208,7 +208,8 @@
   voiceTimer=setTimeout(async()=>{if(!voiceOn||voiceStarting||phase!=='ready'||clip||headBusy)return;voiceStarting=true;try{await startClip(true);}finally{voiceStarting=false;}},delay);
  }
  function openingLine(language,group,mem=[]){
-  const name=!group&&mem.length===1?mem[0].name:'';
+  const learners=mem.filter(p=>p.self!==true);const name=learners.length===1?learners[0].name:!group&&mem.length===1?mem[0].name:'';
+  if(group&&name)return language==='ru'?'Привет, '+name+'! Всем привет! Как у вас дела?':'Hi, '+name+'! Hi, everyone! How are you doing today?';
   if(language==='ru')return group?'Всем привет! Как у вас сегодня дела?':name?'Привет, '+name+'! Как у тебя сегодня дела?':'Привет! Как у тебя сегодня дела?';
   return group?'Hi, everyone! Good to see you. How are you all doing today?':name?'Hi, '+name+'! Good to see you. How are you doing today?':'Hi! Good to see you. How are you doing today?';
  }
@@ -284,7 +285,7 @@
  const attendeeList=()=>host()?[{id:'teacher:'+teacherOwner,label:'You (teacher)'},...peers().map(p=>({id:'peer:'+String(p.userId||p.id),label:String(p.name||'Participant').slice(0,60)}))]:[];
  function readProfiles(){
   const key=memoryKey();if(!key)return [];
-  try{return (JSON.parse(localStorage.getItem(key)||'[]')).filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string'&&typeof x.note==='string').slice(0,100);}catch{return [];}
+  try{const local=(JSON.parse(localStorage.getItem(key)||'[]')).filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string'&&typeof x.note==='string');return window.classroomLearnerMemory?.manualProfiles(local)||local.slice(0,100);}catch{return [];}
  }
  function memoryMessage(t){el('wlMemoryStatus').textContent=t;}
  function updateActiveMemory(){
@@ -293,6 +294,7 @@
   const names=[...activeProfiles.values()].map(id=>profiles.find(x=>x.id===id)?.name).filter(Boolean);
   el('wlMemoryActive').textContent=names.length?'Using in this lesson: '+names.join(', '):'No participant profiles in use.';
  }
+ function combinedMemory(){const verified=window.classroomLearnerMemory?.context()||[],manual=participantMemory();return [...verified,...manual.filter(p=>!verified.some(v=>v.name===p.name))].slice(0,8);}
  function participantMemory(){
   if(!host()||!botJoined()||memoryOwner!==teacherOwner)return [];
   const profiles=readProfiles(),current=new Set(attendeeList().map(x=>x.id));
@@ -342,14 +344,14 @@
   const list=readProfiles(),pid=el('wlMemoryProfile').value,existing=list.find(x=>x.id===pid);
   if(existing&&[...activeProfiles].some(([k,v])=>v===pid&&k!==id)){memoryMessage('This profile is already assigned to another participant.');return;}
   const p={id:existing?.id||globalThis.crypto?.randomUUID?.()||'profile-'+Date.now(),name,note,updated:new Date().toISOString()};
-  try{localStorage.setItem(key,JSON.stringify([p,...list.filter(x=>x.id!==p.id)].slice(0,100)));renderProfiles();el('wlMemoryProfile').value=p.id;activateProfile(id,p);memoryMessage('Saved. AI teachers can use the approved notes.');}catch{memoryMessage('Could not save this profile.');}
+  try{localStorage.setItem(key,JSON.stringify([p,...list.filter(x=>x.id!==p.id)].slice(0,100)));renderProfiles();el('wlMemoryProfile').value=p.id;activateProfile(id,p);memoryMessage('Saved. AI teachers can use the approved notes.');void window.classroomLearnerMemory?.saveManual(p);}catch{memoryMessage('Could not save this profile.');}
  }
  el('wlMemorySave').onclick=saveProfile;
  el('wlMemoryUse').onclick=()=>{const id=confirmedAttendee(),p=readProfiles().find(x=>x.id===el('wlMemoryProfile').value);if(!id||!p)return;if([...activeProfiles].some(([k,v])=>v===p.id&&k!==id)){memoryMessage('This profile is already assigned to another participant.');return;}activateProfile(id,p);memoryMessage('Profile in use for this lesson.');};
  el('wlMemoryClear').onclick=()=>{clearParticipantMemory(true);stopVoice('Listening paused');sync();memoryMessage('Profiles are no longer in use.');};
  el('wlMemoryForget').onclick=()=>{
   const p=readProfiles().find(x=>x.id===el('wlMemoryProfile').value),key=memoryKey();if(!p||!key||!confirm('Delete this saved participant profile from this browser?'))return;
-  try{localStorage.setItem(key,JSON.stringify(readProfiles().filter(x=>x.id!==p.id)));clearParticipantMemory(true);stopVoice('Listening paused');el('wlMemoryName').value='';el('wlMemoryNote').value='';renderProfiles();sync();memoryMessage('Profile deleted.');}catch{memoryMessage('Could not delete the profile.');}
+  try{localStorage.setItem(key,JSON.stringify(readProfiles().filter(x=>x.id!==p.id)));clearParticipantMemory(true);stopVoice('Listening paused');el('wlMemoryName').value='';el('wlMemoryNote').value='';renderProfiles();sync();memoryMessage('Profile deleted.');void window.classroomLearnerMemory?.deleteManual(p.id);}catch{memoryMessage('Could not delete the profile.');}
  };
  el('wlMemorySuggest').onclick=async()=>{
   const id=confirmedAttendee(),utterance=lastMemoryUtterance;if(!id||!utterance||memoryBusy)return;
@@ -472,6 +474,6 @@
  el('kostyaCancelClip').onclick=()=>finishClip(true);
  window.addEventListener('pagehide',()=>{if(bot)void remove();});
  async function privateStart(cfg){if(!privateAI||!host()||phase!=='idle')return;privateTurns=[];selectTeacher(cfg.teacher);el('kostyaLanguage').value=cfg.language;el('kostyaLevel').value=cfg.level;el('chazTeachingMode').value=cfg.format==='structured'?'coTeacher':'conversation';if(cfg.moduleId!=='free')await window.classroomMaterials?.openRequested(cfg.moduleId);el('lessonAI').checked=true;await inviteBot();if(!host()||!botJoined()||phase!=='ready'){window.classroomLayout?.openPanel('chaz');status('Unable to connect your AI teacher. End the lesson and try again.');return;}el('chazVoiceConsent').checked=true;el('chazLessonTopic').value=topic;lessonActive=cfg.format==='structured';activeTopic=topic;voiceOn=true;++voiceEpoch;el('chazVoiceStatus').textContent='Listening';startConversation();sync();}
- window.classroomKostya={sync,remove,teacherName,privateStart,feedbackTurns:()=>privateAI?privateTurns.map(t=>({...t})):[],displayState:()=>!bot?null:phase==='speaking'?'Speaking':phase==='thinking'?'Thinking':phase==='transcribing'?'Listening':voiceOn?'Listening':phase==='connecting'?'Joining':'Ready'};
+ window.classroomKostya={sync,remove,teacherName,privateStart,forgetLearnerContext:()=>{clearParticipantMemory(true);controller?.abort();++turnToken;stopVoice('Learning memory permission changed.');stopSpeaking();if(['thinking','transcribing','speaking'].includes(phase))phase='ready';sync();},draftLessonMemory:async()=>{if(!host()||privateAI||!botJoined())throw Error('Invite an AI teacher first.');const text=JSON.stringify({topic:window.classroomMaterials?.currentTopic()||topic,material:window.classroomMaterials?.viewState(),recentDialogue:history.slice(-16)}).slice(0,10000);return request('kostyaMemorySuggest',{mode:'lesson-summary',utterance:text,consent:true});},feedbackTurns:()=>privateAI?privateTurns.map(t=>({...t})):[],displayState:()=>!bot?null:phase==='speaking'?'Speaking':phase==='thinking'?'Thinking':phase==='transcribing'?'Listening':voiceOn?'Listening':phase==='connecting'?'Joining':'Ready'};
  sync();
 })();
