@@ -151,17 +151,18 @@
     }
    }
    const pointer=window.classroomFollow?.pointedText?.()||'';
-   return {materialConsent:true,visibleMaterial:parts.join(' ').slice(0,6500),highlightedMaterial:highlighted,pointedMaterial:pointer.slice(0,800),materialSection:v.name};
+   const active=V().activePrompt(doc,v);
+   return {materialConsent:true,visibleMaterial:parts.join(' ').slice(0,6500),highlightedMaterial:highlighted,pointedMaterial:pointer.slice(0,800),materialSection:v.name,activeQuestion:active?.question||'',activeQuestionTitle:active?.title||''};
   }catch{return {};}
  }
  let lastRead=null;
- function markRead(section){lastRead={section:String(section||''),time:Date.now(),state:JSON.stringify(M.normalize(state))};awareness();}
+ function markRead(section,receipt){lastRead={section:String(section||''),time:Date.now(),state:JSON.stringify(M.normalize(state)),highlight:receipt?.highlightRead===true,question:receipt?.activeQuestionRead===true};awareness();}
  function awareness(){
   const permitted=materialReady(),box=el('wlMaterialLiveConsent'),label=el('wlMaterialLiveStatus'),toggle=el('wlMaterialLive'),v=view();
   box.classList.toggle('hidden',!permitted);toggle.checked=el('wlMaterialConsent').checked;
   const ready=!!v&&!v.privateView||state.kind==='slides';
   const received=lastRead&&Date.now()-lastRead.time<30000&&lastRead.state===JSON.stringify(M.normalize(state))&&lastRead.section===(v?.name||M.slides[state.slide]?.title);
-  label.textContent=!permitted?'':!toggle.checked?'AI view off':!ready?'AI view paused · no public section':(received?'AI read last reply · ':'AI view · ')+(v?.name||'Slide')+(window.classroomFollow?.hasSelection?.()?' · highlight selected':'');
+  label.textContent=!permitted?'':!toggle.checked?'AI view off':!ready?'AI view paused · no public section':(received?'AI read last reply · ':'AI view · ')+(v?.name||'Slide')+(received&&lastRead.highlight?' · highlight sent':received&&lastRead.question?' · question sent':window.classroomFollow?.hasSelection?.()?' · highlight selected':'');
   const ask=el('wlAskMaterial');ask.disabled=!permitted||!toggle.checked||!ready||!window.classroomKostya?.canAskMaterial?.();
   el('wlMaterialAwareness').textContent=toggle.checked&&ready&&permitted?'AI can read this lesson section and selected text when responding.':toggle.checked?'No readable public course section.':'AI material reading is off.';
  }

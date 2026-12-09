@@ -138,7 +138,7 @@
    if(lessonActive&&!opening&&(!followup||warmupTurn===0))rememberTopic(message);
    const r=opening?{reply:openingLine(language,peers().length>0,privateAI?[{name:el('name').value.trim().slice(0,42)}]:combinedMemory())}:await request('kostyaReply',{message,topic,privatePlan:privateAI?aiConfig?.plan:null,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:Number(el('chazLessonMinutes').value),approvedRules:privateAI?[]:readApproved(),chazRules:privateAI?[]:readChazRules(),teachingRules:privateAI?[]:(window.classroomTeachAI?.context(selected)||[]),gestureAnswer:options.gestureAnswer||null,greetingFollowup:route.warmup,warmupRemaining:warmupTurn,warmupTotal,participantMemory:combinedMemory(),memoryConsent:combinedMemory().length>0,...contextNow,materialQuestion:materialRequest||options.materialQuestion===true,allowMaterials:!socialOnly&&contextNow.allowMaterials===true,...(!socialOnly?screenContext():{})},false,controller.signal);
    if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
-   if(!opening&&r.materialRead===true&&el('wlMaterialConsent').checked)window.classroomMaterials?.markRead?.(r.materialSection);
+   if(!opening&&r.materialRead===true&&el('wlMaterialConsent').checked)window.classroomMaterials?.markRead?.(r.materialSection,r);
    if(r.materialAction){
     const changed=await window.classroomMaterials?.executeAI(r.materialAction);
     if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
