@@ -1,0 +1,4 @@
+const test=require('node:test');const assert=require('node:assert/strict');const L=require('../lib/classroom-material-turn.js');
+const ctx={materialConsent:true,visibleMaterial:'Art Lab — a mural is at risk',highlightedMaterial:'A mural is at risk.'};
+test('material questions override small talk',()=>{for(const q of ["Can you see what I'm sharing?","Chaz, do you see what I am showing you?","What am I sharing?","Can you see the screen?","Explain this.","What does this mean?","What can you see?","Ты видишь, что я показываю?","Объясни этот текст"]){const r=L.route(q,ctx,true,5);assert.equal(r.direct,true,q);assert.equal(r.socialOnly,false,q);assert.equal(r.remaining,0,q);}});
+test('ordinary warmup stays active with material present',()=>{for(const q of ["I had a great weekend.","I enjoy playing video games.","I went to an art gallery yesterday."])assert.equal(L.route(q,ctx,true,5).socialOnly,true,q);});

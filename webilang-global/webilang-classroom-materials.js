@@ -115,7 +115,7 @@
   }catch{}
   return true;
  }
- function reset(){++generation;wasConnected=false;busy=false;state=M.initial();revision=0;lastTime=0;lastId='';peersKey='';clearTimeout(replayTimer);el('lessonAI').checked=false;detachObserver();render();say('');}
+ function reset(){lastRead=null;++generation;wasConnected=false;busy=false;state=M.initial();revision=0;lastTime=0;lastId='';peersKey='';clearTimeout(replayTimer);el('lessonAI').checked=false;detachObserver();render();say('');}
  function manual(action){const next=M.apply(state,action);if(next)void publish(next);}
  el('lessonModule').onclick=()=>manual({action:'open_module',section:'vocab'});
  el('lessonPresentation').onclick=()=>manual({action:'show_presentation',slide:1});
@@ -154,17 +154,21 @@
    return {materialConsent:true,visibleMaterial:parts.join(' ').slice(0,6500),highlightedMaterial:highlighted,pointedMaterial:pointer.slice(0,800),materialSection:v.name};
   }catch{return {};}
  }
+ let lastRead=null;
+ function markRead(section){lastRead={section:String(section||''),time:Date.now(),state:JSON.stringify(M.normalize(state))};awareness();}
  function awareness(){
   const permitted=materialReady(),box=el('wlMaterialLiveConsent'),label=el('wlMaterialLiveStatus'),toggle=el('wlMaterialLive'),v=view();
   box.classList.toggle('hidden',!permitted);toggle.checked=el('wlMaterialConsent').checked;
   const ready=!!v&&!v.privateView||state.kind==='slides';
-  label.textContent=!permitted?'':!toggle.checked?'AI view off':!ready?'AI view paused · no public section':'AI view · '+(v?.name||'Slide')+(window.classroomFollow?.hasSelection?.()?' · highlight selected':'');
+  const received=lastRead&&Date.now()-lastRead.time<30000&&lastRead.state===JSON.stringify(M.normalize(state))&&lastRead.section===(v?.name||M.slides[state.slide]?.title);
+  label.textContent=!permitted?'':!toggle.checked?'AI view off':!ready?'AI view paused · no public section':(received?'AI read last reply · ':'AI view · ')+(v?.name||'Slide')+(window.classroomFollow?.hasSelection?.()?' · highlight selected':'');
   const ask=el('wlAskMaterial');ask.disabled=!permitted||!toggle.checked||!ready||!window.classroomKostya?.canAskMaterial?.();
   el('wlMaterialAwareness').textContent=toggle.checked&&ready&&permitted?'AI can read this lesson section and selected text when responding.':toggle.checked?'No readable public course section.':'AI material reading is off.';
  }
- el('wlMaterialLive').onchange=()=>{el('wlMaterialConsent').checked=el('wlMaterialLive').checked;awareness();};
- el('wlMaterialConsent').onchange=awareness;
+ el('wlMaterialLive').onchange=()=>{lastRead=null;el('wlMaterialConsent').checked=el('wlMaterialLive').checked;awareness();};
+ el('wlMaterialConsent').onchange=()=>{lastRead=null;awareness();};
+ el('wlAskMaterial').addEventListener('mousedown',e=>e.preventDefault());
  el('wlAskMaterial').onclick=()=>window.classroomKostya?.askMaterial?.();
 
- window.classroomMaterials={sync,reset,receive,openRequested:async id=>{if(!host())return false;const a=id==='jobs'?{action:'open_module',section:'vocab'}:M.pages.some(p=>p.id===id)?{action:'open_page',page:id}:null;const next=a&&M.apply(state,a);return !!next&&await publish(next);},viewState:()=>M.normalize(state),moduleView:view,materialReady,awareness,materialContext:visibleMaterial,currentTopic:()=>state.kind==='page'?M.pages.find(p=>p.id===state.page).title:state.kind==='module'||state.kind==='slides'?'Jobs & Money':'',aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked&&(state.kind!=='page'||state.page==='happiness'),materialState:{...state},discussionPrompt:currentPrompt(),...visibleMaterial()}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy||(state.kind==='page'&&state.page!=='happiness'))return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
+ window.classroomMaterials={sync,reset,receive,openRequested:async id=>{if(!host())return false;const a=id==='jobs'?{action:'open_module',section:'vocab'}:M.pages.some(p=>p.id===id)?{action:'open_page',page:id}:null;const next=a&&M.apply(state,a);return !!next&&await publish(next);},viewState:()=>M.normalize(state),moduleView:view,materialReady,awareness,markRead,materialContext:visibleMaterial,currentTopic:()=>state.kind==='page'?M.pages.find(p=>p.id===state.page).title:state.kind==='module'||state.kind==='slides'?'Jobs & Money':'',aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked&&(state.kind!=='page'||state.page==='happiness'),materialState:{...state},discussionPrompt:currentPrompt(),...visibleMaterial()}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy||(state.kind==='page'&&state.page!=='happiness'))return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
 })();
