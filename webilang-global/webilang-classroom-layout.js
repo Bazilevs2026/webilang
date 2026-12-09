@@ -33,6 +33,39 @@
  divider.addEventListener('dblclick',()=>applyVideoWidth(24,true));
  divider.addEventListener('keydown',e=>{const step=e.shiftKey?10:3;const v=e.key==='ArrowLeft'?videoWidth+step:e.key==='ArrowRight'?videoWidth-step:e.key==='Home'?minWidthPercent():e.key==='End'?65:e.key==='Enter'?24:null;if(v===null)return;e.preventDefault();applyVideoWidth(v,true);});
 
+
+ // The screen preview and camera strip are resized independently of the material/sidebar split.
+ const heightKey='webilang.classroom.camera-height.v1';
+ let cameraHeight=36,screenDivider=null,screenDrag=null,screenGallery=null;
+ try{const saved=Number(localStorage.getItem(heightKey));if(Number.isFinite(saved)&&saved>=18&&saved<=65)cameraHeight=saved;}catch{}
+ function clampCameraHeight(value){return Math.max(18,Math.min(65,Number.isFinite(value)?value:36));}
+ function applyCameraHeight(value,persist=false){
+  cameraHeight=clampCameraHeight(value);
+  screenGallery?.style.setProperty('--wl-camera-height',cameraHeight.toFixed(2)+'%');
+  screenDivider?.setAttribute('aria-valuenow',String(Math.round(cameraHeight)));
+  screenDivider?.setAttribute('aria-valuetext',Math.round(cameraHeight)+'% participant video height');
+  if(persist)try{localStorage.setItem(heightKey,String(cameraHeight));}catch{}
+ }
+ function mountScreenDivider(g,stage,grid){
+  screenDrag=null;room.classList.remove('wl-resizing-screen');screenGallery=g;
+  const d=document.createElement('div');screenDivider=d;d.className='wl-screen-divider';d.tabIndex=0;
+  d.setAttribute('role','separator');d.setAttribute('aria-orientation','horizontal');d.setAttribute('aria-label','Resize shared screen and participant videos');
+  d.setAttribute('aria-valuemin','18');d.setAttribute('aria-valuemax','65');d.title='Drag up or down · Double-click to reset';
+  const label=document.createElement('span');label.textContent='↕ Resize';d.append(label);g.insertBefore(d,grid);
+  const controls=document.createElement('div');controls.className='wl-screen-size-actions';
+  for(const [name,value] of [['More screen',18],['Balanced',36],['More video',60]]){
+   const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=name;b.onclick=()=>applyCameraHeight(value,true);controls.append(b);
+  }
+  stage.querySelector('.presentation-header')?.append(controls);
+  function move(e){if(screenDrag?.id!==e.pointerId||screenDivider!==d)return;const rect=g.getBoundingClientRect();const style=getComputedStyle(g),bottom=parseFloat(style.paddingBottom)||0,top=parseFloat(style.paddingTop)||0,available=rect.height-top-bottom;if(available>0)applyCameraHeight((rect.bottom-bottom-e.clientY-screenDrag.offset)/available*100);}
+  function end(e){if(screenDrag?.id!==e.pointerId||screenDivider!==d)return;screenDrag=null;room.classList.remove('wl-resizing-screen');applyCameraHeight(cameraHeight,true);if(d.hasPointerCapture(e.pointerId))d.releasePointerCapture(e.pointerId);}
+  d.addEventListener('pointerdown',e=>{if(e.button!==0||screenDrag||screenDivider!==d)return;e.preventDefault();const bounds=d.getBoundingClientRect();screenDrag={id:e.pointerId,offset:bounds.bottom-e.clientY};d.setPointerCapture(e.pointerId);room.classList.add('wl-resizing-screen');});
+  d.addEventListener('pointermove',move);d.addEventListener('pointerup',end);d.addEventListener('pointercancel',end);d.addEventListener('lostpointercapture',end);
+  d.addEventListener('dblclick',()=>applyCameraHeight(36,true));
+  d.addEventListener('keydown',e=>{const step=e.shiftKey?10:3,v=e.key==='ArrowUp'?cameraHeight+step:e.key==='ArrowDown'?cameraHeight-step:e.key==='Home'?18:e.key==='End'?65:e.key==='Enter'?36:null;if(v===null)return;e.preventDefault();applyCameraHeight(v,true);});
+  applyCameraHeight(cameraHeight);
+ }
+
  function closeNative(){if(typeof nativeMode!=='undefined'&&nativeMode&&gallery){nativeMode=false;el('video').classList.add('custom-mode');gallery.classList.remove('hidden');el('nativeView').textContent='Native meeting controls';}}
  function open(key){
   if(key&&!panels.includes(key))return;
@@ -68,7 +101,7 @@
   if(isOpen)closeNative();
   wasMaterial=isOpen;applyFocus();
  }
- function reset(){open('');lostConnection=false;el('wlReconnectPrompt').classList.add('hidden');wasJoined=false;wasMaterial=false;focusKey='';manualFocus=false;remoteScreen=false;lastPeers=[];unread=0;chatSince=0;dismissToast();updateUnread();room.classList.remove('remote-screen-open');el('wlGridView').classList.add('hidden');if(document.pictureInPictureElement)document.exitPictureInPicture?.().catch(()=>{});el('wlToolbar').classList.add('hidden');el('wlChazIndicator').classList.add('hidden');el('wlRecordingBadge').classList.add('hidden');}
+ function reset(){screenDrag=null;screenDivider=null;screenGallery=null;room.classList.remove('wl-resizing-screen');open('');lostConnection=false;el('wlReconnectPrompt').classList.add('hidden');wasJoined=false;wasMaterial=false;focusKey='';manualFocus=false;remoteScreen=false;lastPeers=[];unread=0;chatSince=0;dismissToast();updateUnread();room.classList.remove('remote-screen-open');el('wlGridView').classList.add('hidden');if(document.pictureInPictureElement)document.exitPictureInPicture?.().catch(()=>{});el('wlToolbar').classList.add('hidden');el('wlChazIndicator').classList.add('hidden');el('wlRecordingBadge').classList.add('hidden');}
  
  function syncChatViewport(){
   const mobile=matchMedia('(max-width:850px)').matches,v=window.visualViewport;
@@ -127,6 +160,6 @@
  }
  el('wlPip').onclick=()=>pip();el('wlReconnectNow').onclick=()=>el('reconnectRoom').click();
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&api?.self?.roomState==='joined'){try{refreshGallery();void syncChatHistory(chatGeneration);}catch{}}});
- window.classroomLayout={sync,reset,materialChanged,openPanel:open,chatConnected,incomingChat,galleryChanged,focus,pip,chatSubmitted};
+ window.classroomLayout={sync,reset,materialChanged,openPanel:open,chatConnected,incomingChat,galleryChanged,focus,pip,chatSubmitted,mountScreenDivider};
  sync(false);
 })();

@@ -259,6 +259,52 @@ body:has(#room.live-connected){overflow:hidden}
 .private-ai #privateAiFields .record-choice input{width:auto}.private-ai #kostyaControls .chaz-row:first-child{display:none}
 .private-ai #kostyaPilot .record-choice{font-size:12px}
 .private-ai #aiLessonClock{font-variant-numeric:tabular-nums}
+
+/* Independent local screen-share split; no media track or SDK changes. */
+#room .classroom-gallery.has-screen{
+ display:grid;grid-template-columns:minmax(0,1fr);
+ grid-template-rows:minmax(0,1fr) 16px minmax(0,var(--wl-camera-height,36%));
+ gap:0;overflow:hidden;
+}
+#room .classroom-gallery.has-screen .presentation-stage{
+ grid-row:1;grid-column:1;min-height:0;min-width:0;height:100%;overflow:hidden;box-sizing:border-box;
+}
+#room .classroom-gallery.has-screen .presentation-header{flex:0 0 auto;min-width:0}
+#room .classroom-gallery.has-screen .screen-grid{flex:1;min-height:0;min-width:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));grid-auto-rows:minmax(0,1fr);overflow:hidden}
+#room .classroom-gallery.has-screen .screen-grid .camera-tile.screen{min-height:0;max-height:none;height:100%;width:100%;aspect-ratio:auto}
+#room .classroom-gallery.has-screen .screen-grid video{object-fit:contain}
+#room .classroom-gallery.has-screen .gallery-top{display:none}
+#room .classroom-gallery.has-screen .camera-grid{
+ grid-row:3;grid-column:1;display:grid;grid-template-columns:repeat(var(--wl-cols,2),minmax(0,1fr));grid-template-rows:repeat(var(--wl-rows,1),minmax(0,1fr));align-content:stretch;align-items:stretch;justify-items:stretch;
+ min-height:0;height:100%;overflow:hidden;gap:8px;
+}
+#room .classroom-gallery.has-screen .camera-grid .camera-tile:not(.screen){
+ min-height:0;max-height:none;height:100%;width:100%;aspect-ratio:auto;align-self:stretch;
+}
+#room .classroom-gallery.has-screen .camera-grid .camera-tile:not(.screen) video{object-fit:contain}
+#room .wl-screen-divider{display:none}
+#room .classroom-gallery.has-screen .wl-screen-divider{
+ grid-row:2;grid-column:1;display:flex;align-items:center;justify-content:center;cursor:row-resize;touch-action:none;user-select:none;outline-offset:-1px;z-index:5;min-width:0;border-radius:6px;gap:10px;color:#c5d8ca;
+}
+#room .wl-screen-divider::before,#room .wl-screen-divider::after{content:'';width:36px;height:4px;border-radius:4px;background:#a0b7a4}
+#room .wl-screen-divider:hover,#room .wl-screen-divider:focus-visible,#room.wl-resizing-screen .wl-screen-divider{background:#345744;color:white}
+#room .wl-screen-divider span{font-size:10px;line-height:1;pointer-events:none}
+#room.wl-resizing-screen,#room.wl-resizing-screen *{cursor:row-resize!important;user-select:none!important}
+#room.wl-resizing-screen video,#room.wl-resizing-screen iframe{pointer-events:none!important}
+#room .wl-screen-size-actions{display:flex;align-items:center;gap:5px;margin-left:auto}
+#room .wl-screen-size-actions button{font-size:11px;padding:5px 8px;white-space:nowrap}
+#room .classroom-gallery:not(.has-screen) .wl-screen-size-actions{display:none}
+@media(max-width:650px){
+ #room .classroom-gallery.has-screen{grid-template-rows:minmax(0,1fr) 24px minmax(0,var(--wl-camera-height,36%));padding:6px}
+ #room .classroom-gallery.has-screen .camera-grid{grid-template-columns:repeat(var(--wl-cols,2),minmax(0,1fr));gap:5px}
+ #room .classroom-gallery.has-screen .presentation-stage{padding:6px;gap:4px}
+ #room .wl-screen-size-actions button{font-size:10px;padding:4px 6px}
+}
+@media(max-width:850px){
+ #room.chat-open.chat-keyboard .classroom-gallery.has-screen{grid-template-rows:minmax(0,1fr)}
+ #room.chat-open.chat-keyboard .classroom-gallery.has-screen .camera-grid{grid-row:1}
+ #room.chat-open.chat-keyboard .classroom-gallery.has-screen .wl-screen-divider{display:none}
+}
 </style><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.5.5/lib/three-vrm.module.min.js"}}</script><script type="module">import {defineCustomElements} from 'https://cdn.jsdelivr.net/npm/@cloudflare/realtimekit-ui@2.2.0/loader/index.es2017.js';defineCustomElements();</script></head><body><main>
 <header><a href="/webilang-global/webilang-missions.html">← Webilang Global</a><span class="pill">Live learning</span></header>
 <h1>Webilang Classroom</h1><p id="subtitle">Meet, teach and practise together.</p>
@@ -533,7 +579,7 @@ function mountGallery(){
  presentationHeader.append(presentationText,previewButton);
  screenGrid=document.createElement('div');screenGrid.className='screen-grid hidden';presentationStage.append(presentationHeader,screenGrid);
  camGrid=document.createElement('div');camGrid.className='camera-grid';
- gallery.append(presentationStage,top,camGrid);$('video').append(gallery);nativeMode=false;$('video').classList.add('custom-mode');$('nativeView').textContent='Native meeting controls';
+ gallery.append(presentationStage,top,camGrid);window.classroomLayout?.mountScreenDivider(gallery,presentationStage,camGrid);$('video').append(gallery);nativeMode=false;$('video').classList.add('custom-mode');$('nativeView').textContent='Native meeting controls';
 }
 function connectGalleryEvents(){
  const on=(emitter,event,fn)=>{if(typeof emitter?.on!=='function')return;emitter.on(event,fn);galleryListeners.push(()=>{try{if(typeof emitter.off==='function')emitter.off(event,fn);else emitter.removeListener?.(event,fn);}catch(e){}});};
@@ -743,4 +789,4 @@ $('stopShare').onclick=async()=>{try{await api.self.disableScreenShare();msg('ro
 $('leave').onclick=async()=>{let aiTurns=[],wantFeedback=false;if(privateAI){if(aiEnding)return;aiEnding=true;wantFeedback=!!aiConfig?.saveFeedback;aiTurns=wantFeedback?(window.classroomKostya?.feedbackTurns?.()||[]):[];}await window.classroomKostya?.remove();++session;clearInterval(poll);$('leave').disabled=true;try{if(api?.self?.screenShareEnabled)await api.self.disableScreenShare();}catch(e){}try{await api?.leave?.();}catch(e){}clearGallery();api=null;element=null;$('video').replaceChildren();$('video').classList.add('hidden');$('joinArea').classList.remove('hidden');$('join').disabled=false;$('join').textContent='Rejoin same classroom';$('newRoom').classList.toggle('hidden',guest);$('kostyaPilot').classList.add('hidden');$('leave').disabled=false;for(const id of ['shareScreen','stopShare','micToggle','camToggle','camRestart','nativeView','refreshMedia','republishMedia','restoreAudio','reconnectRoom'])$(id).disabled=true;if(privateAI){clearTimeout(aiTimer);const proof=aiLessonProof;aiLessonProof='';aiConfig=null;aiExpires=0;token='';$('aiLessonClock').classList.add('hidden');$('join').disabled=true;$('newRoom').classList.add('hidden');try{const access=(await authClient.auth.getSession()).data.session?.access_token||aiExitAccess;aiExitAccess='';if(proof&&access){msg('roomStatus',wantFeedback?'Lesson ended. Preparing your feedback…':'Lesson ended.');const resp=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},body:JSON.stringify({action:'endAiLesson',aiLesson:proof,saveFeedback:wantFeedback,turns:aiTurns}),signal:AbortSignal.timeout(40000)});const result=await resp.json();if(result.feedbackSaved===true){location.assign('/webilang-global/webilang-my-feedback.html');return;}if(wantFeedback&&aiTurns.some(t=>t.role==='user')){msg('roomStatus',result.error||'Lesson ended, but no feedback was saved.',true);const a=document.createElement('a');a.href='/webilang-global/';a.textContent='Return to Webilang Global';$('roomStatus').append(document.createElement('br'),a);return;}}}catch{if(wantFeedback){msg('roomStatus','Lesson ended, but feedback could not be saved.',true);const a=document.createElement('a');a.href='/webilang-global/';a.textContent='Return to Webilang Global';$('roomStatus').append(document.createElement('br'),a);return;}}location.assign('/webilang-global/');return;}msg('roomStatus','You left the call, not the classroom. Rejoin using the same room and student link.');};
 window.addEventListener('pagehide',e=>{if(privateAI&&!e.persisted&&aiLessonProof&&aiExitAccess&&!aiEnding){void fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+aiExitAccess},body:JSON.stringify({action:'endAiLesson',aiLesson:aiLessonProof}),keepalive:true}).catch(()=>{});}});
 $('newRoom').onclick=()=>{if(api||privateAI)return;token='';roomInvite='';roomResume='';roomHostId='';recordedRoom=false;recordingMode='off';transcriptEnabled=false;$('recordLesson').value='off';updateRecordingChoice();forgetRoom();$('room').classList.add('hidden');$('setup').classList.remove('hidden');msg('setupStatus','Create a new classroom when ready.');};
-</script><script src="/lib/classroom-pedagogy.js?v=2"></script><script src="/lib/classroom-materials.js?v=4"></script><script src="/webilang-global/webilang-classroom-materials.js?v=9"></script><script src="/webilang-global/webilang-classroom-kostya.js?v=20"></script><script src="/webilang-global/webilang-classroom-layout.js?v=10"></script><script src="/webilang-global/webilang-classroom-follow.js?v=2"></script><script src="/webilang-global/webilang-classroom-mobile-share.js?v=2"></script></body></html>
+</script><script src="/lib/classroom-pedagogy.js?v=2"></script><script src="/lib/classroom-materials.js?v=4"></script><script src="/webilang-global/webilang-classroom-materials.js?v=9"></script><script src="/webilang-global/webilang-classroom-kostya.js?v=20"></script><script src="/webilang-global/webilang-classroom-layout.js?v=11"></script><script src="/webilang-global/webilang-classroom-follow.js?v=2"></script><script src="/webilang-global/webilang-classroom-mobile-share.js?v=2"></script></body></html>
