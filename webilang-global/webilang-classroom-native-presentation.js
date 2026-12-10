@@ -10,9 +10,9 @@
  let channel=null,timer=0,renderPromises=new WeakMap(),captureBusy=false,epoch=0,frameSeq=0,lastSent=0,lastAttempt=0,lastImage='',lastGrant=null,latest=null,pending=null,highest=0,pointer=null,docSeen=null,docCleanup=[],lastError='',hostKey=null,previousDisplay=null;
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const status=document.createElement('span');status.id='wlNativeStatus';status.className='muted hidden';status.setAttribute('role','status');
- const stop=document.createElement('button');stop.type='button';stop.className='secondary hidden';stop.textContent='Stop presenting';
+ const stop=document.createElement('button');stop.type='button';stop.className='secondary hidden';stop.id='wlNativeStop';stop.textContent='Stop presenting';
  const take=document.createElement('button');take.type='button';take.className='secondary hidden';take.textContent='Take back control';
- const aiLabel=document.createElement('label');aiLabel.className='muted hidden';const aiCheck=document.createElement('input');aiCheck.type='checkbox';aiLabel.append(aiCheck,document.createTextNode(' AI can see my work'));
+ const aiLabel=document.createElement('label');aiLabel.id='wlNativeAIConsent';aiLabel.className='muted hidden';aiLabel.title='Allow the AI tutor to receive an image of your shared work per reply (sent to OpenAI).';const aiCheck=document.createElement('input');aiCheck.type='checkbox';aiLabel.append(aiCheck,document.createTextNode(' AI can see my work'));
  aiCheck.onchange=()=>window.classroomMobileShare?.nativeVision?.(aiCheck.checked);
  stop.onclick=()=>window.classroomMobileShare?.stopNative?.();
  take.onclick=()=>window.classroomMobileShare?.takeBackNative?.();
@@ -23,9 +23,9 @@
  function restoreFrame(){if(previousDisplay){const [value,priority]=previousDisplay;frame.style.removeProperty('display');if(value)frame.style.setProperty('display',value,priority);previousDisplay=null;}viewer.style.display='none';viewer.classList.add('hidden');image.removeAttribute('src');image.style.display='none';}
  function updateUI(){
   const local=localGrant(),g=hostGrant(),remote=host()&&g&&!el('room').classList.contains('remote-screen-open')&&!el('room').classList.contains('attachment-open');
-  const presenting=!!local&&guest;
+  const presenting=!!local&&guest;el('room').classList.toggle('wl-native-presenting',presenting);el('room').classList.toggle('wl-native-view',!!remote);
   status.classList.toggle('hidden',!presenting&&!g);stop.classList.toggle('hidden',!presenting);take.classList.toggle('hidden',!g);aiLabel.classList.toggle('hidden',!presenting);if(presenting)aiCheck.checked=!!local.vision;
-  if(presenting)status.textContent=lastError||'You are presenting your module';
+  if(presenting){status.textContent=lastError||'Presenting';status.title=lastError||'Your module is shared with the teacher';}
   if(g)status.textContent='Student presenting · '+g.name;
   if(!remote){restoreFrame();return;}
   if(!previousDisplay)previousDisplay=[frame.style.getPropertyValue('display'),frame.style.getPropertyPriority('display')];
@@ -42,6 +42,19 @@
   return renderPromises.get(d);
  }
  const privateSelector='[id*="stock" i],[class*="stock" i],[id*="profile" i],[class*="profile" i],[id*="account" i],[class*="account" i],[id*="login" i],[class*="login" i],[id*="password" i],[class*="password" i],[id*="transcript" i],[class*="transcript" i],[id*="record" i],[class*="record" i],[id*="chat" i],[class*="chat" i],[role="dialog"],[aria-hidden="true"],iframe,video,audio,input[type="password"],input[type="email"],input[type="tel"],input[type="file"],input[type="hidden"],[autocomplete*="password" i],[autocomplete*="email" i],[autocomplete*="tel" i]';
+ // html2canvas 1.4 does not paint CSS conic gradients. Replace only the
+ // public Art Lab wheel's gradient in the capture clone with actual color pixels.
+ function paintWheel(d,roots){
+  const wheel=d.getElementById('artWheel');if(!wheel||!roots.some(r=>r.contains(wheel))||wheel.closest(privateSelector))return;
+  const colors=['#ffcf3f','#a3eccc','#ff8e9f','#b8a1ff','#68c8eb','#ffb96d','#e7e9f4','#f783cc'];
+  const layer=d.createElement('canvas'),size=600;layer.width=size;layer.height=size;
+  const ctx=layer.getContext('2d');if(!ctx)return;
+  for(let i=0;i<colors.length;i++){const start=-Math.PI/2+i*Math.PI/4,end=start+Math.PI/4;ctx.beginPath();ctx.moveTo(size/2,size/2);ctx.arc(size/2,size/2,size/2,start-.001,end+.001);ctx.closePath();ctx.fillStyle=colors[i];ctx.fill();}
+  layer.style.cssText='position:absolute;inset:0;width:100%;height:100%;border-radius:50%;pointer-events:none;display:block;';
+  wheel.style.setProperty('background','transparent','important');wheel.prepend(layer);
+  // Keep the text and hub above the rasterized sectors; wheel rotation remains intact.
+  for(const label of wheel.querySelectorAll('.wheel-label,.wheel-hub'))label.style.setProperty('z-index','1','important');
+ }
  function maskClone(d){
   const roots=[...d.querySelectorAll('[data-wl-native-public="1"]')];if(!roots.length)throw Error('Public lesson section unavailable');
   const keep=e=>roots.some(r=>r===e||r.contains(e)||e.contains(r));
@@ -53,6 +66,7 @@
    e.style.setProperty('box-shadow','none','important');e.style.setProperty('text-shadow','none','important');e.style.setProperty('backdrop-filter','none','important');
   }
   for(const e of d.querySelectorAll(privateSelector))if(e.style){e.style.setProperty('visibility','hidden','important');e.style.setProperty('opacity','0','important');}
+  paintWheel(d,roots);
  }
  function encode(canvas){
   for(const q of [.88,.76,.62,.48,.34]){const data=canvas.toDataURL('image/jpeg',q);if(data.length<=MAX&&data.startsWith('data:image/jpeg;base64,'))return data;}
@@ -131,7 +145,7 @@
   if(!h||!same(hostKey,h)){hostKey=h;latest=null;pending=null;highest=0;}
   if(g)void capture(g);updateUI();
  }
- function reset(){++epoch;clearInterval(timer);timer=0;if(channel){try{channel.off('broadcastedMessage',received);}catch{channel.removeListener?.('broadcastedMessage',received);}}channel=null;lastGrant=null;hostKey=null;latest=null;pending=null;highest=0;lastSent=0;lastAttempt=0;lastImage='';lastError='';clearDoc();restoreFrame();status.classList.add('hidden');stop.classList.add('hidden');take.classList.add('hidden');aiLabel.classList.add('hidden');}
+ function reset(){el('room').classList.remove('wl-native-presenting','wl-native-view');++epoch;clearInterval(timer);timer=0;if(channel){try{channel.off('broadcastedMessage',received);}catch{channel.removeListener?.('broadcastedMessage',received);}}channel=null;lastGrant=null;hostKey=null;latest=null;pending=null;highest=0;lastSent=0;lastAttempt=0;lastImage='';lastError='';clearDoc();restoreFrame();status.classList.add('hidden');stop.classList.add('hidden');take.classList.add('hidden');aiLabel.classList.add('hidden');}
  function sync(isJoined){if(!isJoined){if(channel)reset();return;}const c=api?.participants;if(!c||c===channel)return;if(channel)reset();channel=c;channel.on?.('broadcastedMessage',received);timer=setInterval(pulse,400);pulse();}
  function visionPeer(){const g=hostGrant();return g&&g.vision?{id:g.peerId,name:g.name,module:g.title,native:true}:null;}
  function visionContext(peer){const g=hostGrant();if(!g||!g.vision||g.peerId!==peer.id||!latest?.image||!same(latest.grant,g)||Date.now()-latest.at>=STALE)return {};return {screenImage:latest.image,screenConsent:true,screenSource:'student-live-module',screenModule:g.title};}
