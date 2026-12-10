@@ -22,7 +22,7 @@
  // Module grant is explicitly for student-presented materials, including live screen view.
  const canShareLive=()=>!!(guest&&approved()&&local?.liveModule&&modules.has(local.liveModule));
  function currentModule(){const s=window.classroomMaterials?.viewState?.();return s?.kind==='module'?'jobs':s?.kind==='page'?s.page:'';}
- function nativeLocal(){const t=sharePeers().find(isRoomTeacher);if(!canShareLive()||!local.nativeEpoch||!t?.id||currentModule()!==local.liveModule)return null;return {id:local.id,epoch:local.nativeEpoch,module:local.liveModule,peerId:t.id,vision:local.vision===true};}
+ function nativeLocal(){const t=sharePeers().find(isRoomTeacher);if(!canShareLive()||!local.nativeEpoch||!t?.id||currentModule()!==local.liveModule)return null;return {id:local.id,epoch:local.nativeEpoch,module:local.liveModule,peerId:t.id,vision:local.vision===true,visionPending:local.visionPending===true};}
  function nativeHost(){const r=requests.get(nativeId),p=r&&peer(r.sender);if(!host()||!r||r.status!=='approved'||!r.nativeEpoch||!p?.id||!r.liveModule||currentModule()!==r.liveModule)return null;return {id:nativeId,epoch:r.nativeEpoch,module:r.liveModule,peerId:p.id,vision:r.vision===true,name:cleanName(p.name||r.name),title:modules.get(r.liveModule)||'Webilang module'};}
  function followTeacher(){const f=el('wlFollowTeacher');f.checked=true;f.dispatchEvent(new Event('change'));}
  async function takeBackNative(){if(!host()||!nativeId)return;const id=nativeId,r=requests.get(id);nativeId='';if(!r)return;const epoch=r.nativeEpoch;r.nativeEpoch=0;r.liveModule=null;r.vision=false;r.wasLive=false;try{await send({action:'native-ended',id,target:r.sender,epoch});}catch{msg('roomStatus','Presentation ended locally; student notification failed.',true);}renderHost();}
@@ -46,13 +46,13 @@
  }
  async function setVision(value){
   if(!canShareLive()||!local)return;
-  const l=local,g=gen,seq=++guestSeq;l.vision=value===true;l.visionSeq=seq;syncLive();
+  const l=local,g=gen,seq=++guestSeq;l.vision=value===true;l.visionSeq=seq;l.visionPending=true;syncLive();
   try{await send({action:'live-vision',id:l.id,seq,enabled:l.vision});}
-  catch{if(g===gen&&local===l&&l.visionSeq===seq){l.vision=false;syncLive();if(value!==true&&local?.nativeEpoch){void stopNative();note('Could not revoke AI permission; native presentation stopped.');}else if(value!==true&&api?.self?.screenShareEnabled===true){try{await api.self.disableScreenShare();}catch{}note('Could not revoke AI permission over the connection. Stop sharing if the live view is still active.');}else note('AI visual permission could not be sent. Try again.');}}
+  catch{if(g===gen&&local===l&&l.visionSeq===seq){l.vision=false;l.visionPending=false;syncLive();if(value!==true&&local?.nativeEpoch){void stopNative();note('Could not revoke AI permission; native presentation stopped.');}else if(value!==true&&api?.self?.screenShareEnabled===true){try{await api.self.disableScreenShare();}catch{}note('Could not revoke AI permission over the connection. Stop sharing if the live view is still active.');}else note('AI visual permission could not be sent. Try again.');}}
  }
  function clearLocalLive(){
   if(!local)return;
-  local.liveModule=null;local.nativeEpoch=0;local.vision=false;local.wasLive=false;syncLive();
+  local.liveModule=null;local.nativeEpoch=0;local.vision=false;local.visionPending=false;local.wasLive=false;syncLive();
  }
  const grant=(id,sender)=>{const r=requests.get(id);return host()&&r?.status==='approved'&&r.sender===sender&&peer(sender)?r:null;};
  function form(){
@@ -112,7 +112,9 @@
    clearLocalLive();followTeacher();form();note('Teacher took back control.');void stopUnapprovedShare();
   }else if(host()&&p.action==='live-vision'&&m.type==='text'){
    const r=grant(p.id,sender);if(!r||!r.liveModule||typeof p.enabled!=='boolean'||!Number.isSafeInteger(p.seq)||p.seq<=r.lastSeq)return true;
-   r.lastSeq=p.seq;r.vision=p.enabled;
+   r.lastSeq=p.seq;r.vision=p.enabled;void send({action:'vision-ack',id:p.id,target:sender,requestSeq:p.seq,enabled:p.enabled}).catch(()=>{});
+  }else if(p.action==='vision-ack'&&m.type==='text'&&guest&&teacher(sender)&&local?.id===p.id&&identityMatches(api.self,p.target)&&local.visionSeq===p.requestSeq&&local.vision===p.enabled){
+   local.visionPending=false;syncLive();note(p.enabled?'AI visual permission confirmed by the classroom.':'AI visual permission is off.');
   }else if(host()&&['upload','module','student-stop'].includes(p.action)){
    const r=grant(p.id,sender);if(!r||!Number.isSafeInteger(p.seq)||p.seq<=r.lastSeq)return true;
    let f=null;
@@ -132,7 +134,7 @@
     }else if(presented?.sender===sender)await relayStop(g);
    });
   }else if(p.action==='ack'&&m.type==='text'&&guest&&teacher(sender)&&identityMatches(api.self,p.target)&&local?.id===p.id&&p.requestSeq===local.awaiting){
-   local.awaiting=0;note(p.ok?'Shared with the class.':'Could not present. Try again.');if(p.ok&&p.module&&p.module===local.pendingModule&&modules.has(p.module)){local.liveModule=p.module;local.nativeEpoch=p.requestSeq;local.vision=false;local.wasLive=false;const follow=el('wlFollowTeacher');follow.checked=false;follow.dispatchEvent(new Event('change'));note('You are presenting your module. Enable AI access if you want the tutor to see your work.');form();window.classroomLayout?.openPanel('');}else if(p.ok)window.classroomLayout?.openPanel('');local.pendingModule=null;
+   local.awaiting=0;note(p.ok?'Shared with the class.':'Could not present. Try again.');if(p.ok&&p.module&&p.module===local.pendingModule&&modules.has(p.module)){local.liveModule=p.module;local.nativeEpoch=p.requestSeq;local.vision=false;local.visionPending=false;local.wasLive=false;const follow=el('wlFollowTeacher');follow.checked=false;follow.dispatchEvent(new Event('change'));note('You are presenting your module. Enable AI access if you want the tutor to see your work.');form();window.classroomLayout?.openPanel('');}else if(p.ok)window.classroomLayout?.openPanel('');local.pendingModule=null;
   }else if(p.action==='present'&&m.type==='text'&&guest&&teacher(sender)&&Number.isSafeInteger(p.seq)&&p.seq>lastPresent){
    if(!validLink(p.link)||typeof p.name!=='string'||typeof p.image!=='boolean'||(!peer(p.sender)&&!identityMatches(api.self,p.sender)))return true;
    lastPresent=p.seq;showFile({name:cleanName(p.name),link:p.link,image:p.image,sender:p.sender});window.classroomLayout?.openPanel('');
