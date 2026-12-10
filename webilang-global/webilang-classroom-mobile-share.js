@@ -19,19 +19,48 @@
  const validLink=s=>{try{const u=new URL(s);return u.protocol==='https:'&&!u.username&&!u.password&&u.href.length<=6000?u.href:'';}catch{return '';}};
  const send=async p=>{if(!joined()||!chatConnection||!chatAllowed()||typeof chatConnection.sendTextMessage!=='function')throw Error('Classroom chat is unavailable.');await chatConnection.sendTextMessage(P+JSON.stringify(p));};
  const approved=()=>local?.status==='approved'&&joined()&&!!sharePeers().find(isRoomTeacher);
+ // Module grant is explicitly for student-presented materials, including live screen view.
+ const canShareLive=()=>!!(guest&&approved()&&local?.liveModule&&modules.has(local.liveModule));
+ function screenActive(p){return !!p&&(p.screenShareEnabled===true||(api?.participants?.screenShares?.toArray?.()||[]).some(x=>identityMatches(x,p.id)||identityMatches(x,p.userId)));}
+ function studentVisionPeer(){
+  if(!host())return null;
+  const eligible=[...requests.values()].filter(r=>r.status==='approved'&&r.liveModule&&r.vision===true&&screenActive(peer(r.sender)));
+  if(eligible.length!==1)return null;
+  const r=eligible[0],p=peer(r.sender);return p?{id:p.id,module:modules.get(r.liveModule)||'Webilang module',name:cleanName(p.name||r.name)}:null;
+ }
+ function syncLive(){
+  const controls=el('msLiveControls');if(!controls)return;
+  const ready=canShareLive(),active=api?.self?.screenShareEnabled===true,supported=browserCanShare()&&shareProviderAllowed();
+  controls.classList.toggle('hidden',!ready);
+  el('msLiveStart').disabled=!ready||!supported||busy||shareStarting||active;
+  el('msLiveStop').classList.toggle('hidden',!active||!ready);
+  el('msLiveVision').disabled=!ready||!supported;
+  el('msLiveVision').checked=!!local?.vision;
+  el('msLiveHint').textContent=!supported?'This browser cannot send a live view. The selected module is shared, but individual actions are not mirrored.':active?'Live view is on. The teacher sees your actions.':'Open the module tab (optional), then start live view and choose the module or classroom tab in the browser picker.';
+ }
+ async function setVision(value){
+  if(!canShareLive()||!local)return;
+  const l=local,g=gen,seq=++guestSeq;l.vision=value===true;l.visionSeq=seq;syncLive();
+  try{await send({action:'live-vision',id:l.id,seq,enabled:l.vision});}
+  catch{if(g===gen&&local===l&&l.visionSeq===seq){l.vision=false;syncLive();note('AI visual permission could not be sent. Try again.');}}
+ }
+ function clearLocalLive(){
+  if(!local)return;
+  local.liveModule=null;local.vision=false;local.wasLive=false;syncLive();
+ }
  const grant=(id,sender)=>{const r=requests.get(id);return host()&&r?.status==='approved'&&r.sender===sender&&peer(sender)?r:null;};
  function form(){
   const file=el('msType').value==='file',ok=approved(),pending=local?.status==='pending';
   el('msChoices').classList.toggle('hidden',!ok);
   el('msRequest').classList.toggle('hidden',ok);el('msRequest').textContent=pending?'Waiting for teacher…':'Request sharing';
   el('msRequest').disabled=pending||busy||!joined();el('msFileBox').classList.toggle('hidden',!file);el('msModuleBox').classList.toggle('hidden',file);
-  for(const id of ['msType','msFile','msModule','msSend'])el(id).disabled=!ok||busy;
+  for(const id of ['msType','msFile','msModule','msSend'])el(id).disabled=!ok||busy;syncLive();
  }
  function button(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b;}
  function renderHost(){
   if(!host())return;const root=el('msRequests'),active=el('msReceived');root.replaceChildren();active.replaceChildren();let n=0;
   for(const [id,r] of requests){if(!peer(r.sender))continue;
-   if(r.status==='pending'&&Date.now()<r.until){n++;const a=document.createElement('article'),title=document.createElement('strong');title.textContent=r.name+' wants to share';a.append(title,button('Allow sharing',()=>void decide(id,true)),button('Decline',()=>void decide(id,false)));root.append(a);}
+   if(r.status==='pending'&&Date.now()<r.until){n++;const a=document.createElement('article'),title=document.createElement('strong');title.textContent=r.name+' wants to share';a.append(title,button('Allow materials & live view',()=>void decide(id,true)),button('Decline',()=>void decide(id,false)));root.append(a);}
    if(r.status==='approved'){const a=document.createElement('article'),title=document.createElement('strong');title.textContent=r.name+' · Sharing allowed';a.append(title,button('Revoke',()=>void revoke(id)));active.append(a);}
   }
   if(!n){const p=document.createElement('p');p.className='muted';p.textContent='No pending requests.';root.append(p);}
@@ -72,7 +101,10 @@
   }else if(p.action==='decision'&&m.type==='text'&&guest&&teacher(sender)&&local?.id===p.id&&identityMatches(api.self,p.target)&&local.status==='pending'){
    local.status=p.approved===true?'approved':'declined';note(p.approved===true?'Sharing allowed for this session.':'Teacher declined the request.');form();
   }else if(p.action==='revoke'&&m.type==='text'&&guest&&teacher(sender)&&local?.id===p.id&&identityMatches(api.self,p.target)){
-   local.status='revoked';note('Teacher ended your sharing permission.');form();
+   local.status='revoked';clearLocalLive();note('Teacher ended your sharing permission.');form();void stopUnapprovedShare();
+  }else if(host()&&p.action==='live-vision'&&m.type==='text'){
+   const r=grant(p.id,sender);if(!r||!r.liveModule||typeof p.enabled!=='boolean'||!Number.isSafeInteger(p.seq)||p.seq<=r.lastSeq)return true;
+   r.lastSeq=p.seq;r.vision=p.enabled;
   }else if(host()&&['upload','module','student-stop'].includes(p.action)){
    const r=grant(p.id,sender);if(!r||!Number.isSafeInteger(p.seq)||p.seq<=r.lastSeq)return true;
    let f=null;
@@ -82,17 +114,17 @@
     if(item.size!==undefined&&(!Number.isFinite(Number(item.size))||Number(item.size)>MAX))return true;
     const name=cleanName(item.name||p.name);if(!imgs.length&&!docName(name))return true;f={sender,name,link,image:!!imgs.length};
    }else if(m.type!=='text'||p.action==='module'&&!modules.has(p.module))return true;
-   r.lastSeq=p.seq;
+   r.lastSeq=p.seq;if(p.action==='module'||p.action==='student-stop'){r.vision=false;r.liveModule=null;r.wasLive=false;}
    enqueue(async g=>{
     if(!grant(p.id,sender))return;
     if(p.action==='upload'){
      await send({action:'present',...f,seq:++hostSeq});if(g===gen&&grant(p.id,sender)){showFile(f);await send({action:'ack',id:p.id,target:sender,ok:true,requestSeq:p.seq});}
     }else if(p.action==='module'){
-     const ok=await window.classroomMaterials?.openRequested(p.module);if(g===gen&&grant(p.id,sender))await send({action:'ack',id:p.id,target:sender,ok:!!ok,requestSeq:p.seq});
+     const ok=await window.classroomMaterials?.openRequested(p.module);if(g===gen&&grant(p.id,sender)){if(ok){r.liveModule=p.module;r.vision=false;r.wasLive=false;}await send({action:'ack',id:p.id,target:sender,ok:!!ok,requestSeq:p.seq,module:ok?p.module:''});}
     }else if(presented?.sender===sender)await relayStop(g);
    });
   }else if(p.action==='ack'&&m.type==='text'&&guest&&teacher(sender)&&identityMatches(api.self,p.target)&&local?.id===p.id&&p.requestSeq===local.awaiting){
-   local.awaiting=0;note(p.ok?'Shared with the class.':'Could not present. Try again.');if(p.ok)window.classroomLayout?.openPanel('');
+   local.awaiting=0;note(p.ok?'Shared with the class.':'Could not present. Try again.');if(p.ok&&p.module&&p.module===local.pendingModule&&modules.has(p.module)){local.liveModule=p.module;local.vision=false;local.wasLive=false;const follow=el('wlFollowTeacher');follow.checked=false;follow.dispatchEvent(new Event('change'));note('Module opened. Start live view to show your actual work.');form();}else if(p.ok)window.classroomLayout?.openPanel('');local.pendingModule=null;
   }else if(p.action==='present'&&m.type==='text'&&guest&&teacher(sender)&&Number.isSafeInteger(p.seq)&&p.seq>lastPresent){
    if(!validLink(p.link)||typeof p.name!=='string'||typeof p.image!=='boolean'||(!peer(p.sender)&&!identityMatches(api.self,p.sender)))return true;
    lastPresent=p.seq;showFile({name:cleanName(p.name),link:p.link,image:p.image,sender:p.sender});window.classroomLayout?.openPanel('');
@@ -113,6 +145,7 @@
   if(kind==='file'&&!allowedFile(f)){note('Choose a supported file up to 10 MB.');return;}
   if(kind==='module'&&!modules.has(mod))return;
   if(kind==='file'&&typeof chatConnection?.sendCustomMessage!=='function'){note('File sharing is not supported by this meeting.');return;}
+  if(kind==='module'&&api?.self?.screenShareEnabled===true){note('Stop your current live view before changing modules.');return;}if(kind==='module'){clearLocalLive();local.pendingModule=mod;}
   busy=true;const g=gen,seq=++guestSeq;local.awaiting=seq;form();note(kind==='file'?'Uploading…':'Opening module…');
   try{
    if(kind==='module')await send({action:'module',id,module:mod,seq});
@@ -132,10 +165,23 @@
   if(!isJoined){if(since)reset();return;}if(!since&&chatConnection)connected();
   el('msStudent').classList.toggle('hidden',!guest);el('msHost').classList.toggle('hidden',guest);
   if(presented&&!peer(presented.sender)&&!identityMatches(api.self,presented.sender))hideFile();
-  if(guest&&local&&!sharePeers().some(isRoomTeacher)){local=null;note('Teacher disconnected.');}
+  if(guest&&local&&!sharePeers().some(isRoomTeacher)){local=null;note('Teacher disconnected.');void stopUnapprovedShare();}
+  if(guest&&local?.liveModule){const active=api?.self?.screenShareEnabled===true;if(active)local.wasLive=true;else if(local.wasLive){local.wasLive=false;if(local.vision)void setVision(false);}}
+  if(host())for(const r of requests.values()){const active=screenActive(peer(r.sender));if(active&&r.liveModule)r.wasLive=true;else if(r.wasLive){r.wasLive=false;r.vision=false;}}
   if(Date.now()-lastSweep>1500){lastSweep=Date.now();if(local?.status==='pending'&&Date.now()>local.until){local=null;note('Request expired. Try again.');}for(const [id,r] of requests)if(!peer(r.sender)||r.status!=='approved'&&(r.status!=='pending'||Date.now()>r.until))requests.delete(id);renderHost();}if(guest)form();
  }
+ // Create controls locally so older classroom HTML is safe during deployment.
+ const live=document.createElement('section');live.id='msLiveControls';live.className='hidden';live.style.cssText='margin-top:14px;padding-top:12px;border-top:1px solid #dce6d7;';
+ const heading=document.createElement('strong');heading.textContent='Present your live work';
+ const hint=document.createElement('p');hint.id='msLiveHint';hint.className='muted';
+ const openTab=button('Open module in a separate tab',()=>{if(!canShareLive())return;const path=local.liveModule==='jobs'?'/jobs/a2/index.html':M.pages.find(p=>p.id===local.liveModule)?.path;if(path)window.open(path,'_blank','noopener,noreferrer');});
+ openTab.className='secondary';
+ const consent=document.createElement('label');consent.className='record-choice';const check=document.createElement('input');check.type='checkbox';check.id='msLiveVision';const words=document.createElement('span');words.textContent='Let the AI tutor see my live shared view (one image per reply, sent to OpenAI).';consent.append(check,words);check.onchange=()=>void setVision(check.checked);
+ const start=button('Start live view',()=>{if(canShareLive()){window.classroomLayout?.openPanel('');void el('shareScreen').onclick();}});start.id='msLiveStart';
+ const end=button('Stop live view',()=>{if(api?.self?.screenShareEnabled)void el('stopShare').onclick();});end.id='msLiveStop';end.className='secondary hidden';
+ live.append(heading,hint,openTab,consent,start,end);el('msChoices').append(live);
  for(const [id,title] of modules)el('msModule').append(new Option(title,id));
+ el('msType').value='module';
  el('msType').onchange=form;el('msRequest').onclick=()=>void request();el('msSend').onclick=()=>void share();el('msReview').onclick=open;el('msOpen').onclick=open;el('msClose').onclick=()=>void stop();
- window.classroomMobileShare={receive,reset,connected,sync,lessonChanged:hideFile};
+ window.classroomMobileShare={receive,reset,connected,sync,lessonChanged:hideFile,canShareLive,studentVisionPeer};
 })();
