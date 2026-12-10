@@ -119,7 +119,7 @@
  async function attachAvatar(client,g){
   let candidate=null;
   try{
-   if(activeArtist){const role=activeArtist;const {createArtistVideo}=await import('/webilang-global/webilang-classroom-artist-video.js?v=2');const portrait=await getArtistPortrait(role);if(g!==generation||bot!==client)return;candidate=await createArtistVideo(()=>phase==='speaking',{...role,portrait},artistSpeechEnergy);}
+   if(activeArtist){const role=activeArtist;const {createArtistVideo}=await import('/webilang-global/webilang-classroom-artist-video.js?v=3');const portrait=await getArtistPortrait(role);if(g!==generation||bot!==client)return;candidate=await createArtistVideo(()=>phase==='speaking',{...role,portrait},artistSpeechEnergy);}
    else{const {createChazVideo}=await import('/webilang-global/webilang-classroom-chaz-video.js?v=4');if(g!==generation||bot!==client)return;candidate=await createChazVideo(()=>phase==='speaking',selected);}
    if(g!==generation||bot!==client){candidate.dispose();return;}
    await client.self.enableVideo(candidate.track);
