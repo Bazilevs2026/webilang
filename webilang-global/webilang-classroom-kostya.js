@@ -7,6 +7,8 @@
  const activeProfiles=new Map();let memoryOwner='',memoryRoster='',memoryProfileSignature='',memoryBusy=false,memoryEpoch=0;
  let lessonActive=false,activeTopic='',pendingQuestion='',questionAt=0,awaitingSpeech=false,headDetector=null,headPreview=null,headTimer=0,headEpoch=0,headLoading=false,headTrack=null,headBusy=false,headLastVoice=0,gestureAnswer=null,autoTurnEpoch=null,turnToken=0;
  const pedagogy=window.WebilangClassroomPedagogy;
+ let artistAnalyser=null,artistSamples=null;
+ function artistSpeechEnergy(){if(!artistAnalyser||!artistSamples)return undefined;if(phase!=='speaking')return 0;try{artistAnalyser.getFloatTimeDomainData(artistSamples);let sum=0;for(const x of artistSamples)sum+=x*x;const rms=Math.sqrt(sum/artistSamples.length);return Math.max(0,Math.min(1,(rms-.012)*8));}catch{return undefined;}}
  let screenTrack=null,screenPreview=null,studentScreenId='',studentScreenKey='',visualReceipt=null;
  function clearScreen(){if(screenPreview){screenPreview.pause();screenPreview.srcObject=null;}screenPreview=null;screenTrack=null;studentScreenId='';studentScreenKey='';visualReceipt=null;el('chazScreenConsent').checked=false;el('chazScreenStatus').textContent='';}
  function drawingCanvas(){try{if(privateAI||!host()||!botJoined()||!window.classroomMaterials?.materialReady?.())return null;const state=window.classroomMaterials.viewState(),view=window.classroomMaterials.moduleView();if(state.page!=='art-lab'||view?.privateView||view?.id!=='p7')return null;const frame=el('lessonFrame'),c=frame.contentDocument.getElementById('paint');if(!c||!view.roots.some(r=>r.contains(c)))return null;const b=c.getBoundingClientRect(),w=frame.contentWindow;if(b.width<=0||b.height<=0||b.bottom<=0||b.right<=0||b.top>=w.innerHeight||b.left>=w.innerWidth||w.getComputedStyle(c).visibility!=='visible')return null;return c;}catch{return null;}}
@@ -95,6 +97,7 @@
   try{
    const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw Error('Web Audio not available in this browser.');
    ctx=new Audio();await ctx.resume();out=ctx.createMediaStreamDestination();
+   if(activeArtist){try{artistAnalyser=ctx.createAnalyser();artistAnalyser.fftSize=1024;artistSamples=new Float32Array(artistAnalyser.fftSize);artistAnalyser.connect(out);}catch{try{artistAnalyser?.disconnect();}catch{}artistAnalyser=null;artistSamples=null;}}
    const token=await request('kostyaJoin');
    if(g!==generation)return;
    botId=token.participantId;
@@ -116,7 +119,7 @@
  async function attachAvatar(client,g){
   let candidate=null;
   try{
-   if(activeArtist){const role=activeArtist;const {createArtistVideo}=await import('/webilang-global/webilang-classroom-artist-video.js?v=1');const portrait=await getArtistPortrait(role);if(g!==generation||bot!==client)return;candidate=await createArtistVideo(()=>phase==='speaking',{...role,portrait});}
+   if(activeArtist){const role=activeArtist;const {createArtistVideo}=await import('/webilang-global/webilang-classroom-artist-video.js?v=2');const portrait=await getArtistPortrait(role);if(g!==generation||bot!==client)return;candidate=await createArtistVideo(()=>phase==='speaking',{...role,portrait},artistSpeechEnergy);}
    else{const {createChazVideo}=await import('/webilang-global/webilang-classroom-chaz-video.js?v=4');if(g!==generation||bot!==client)return;candidate=await createChazVideo(()=>phase==='speaking',selected);}
    if(g!==generation||bot!==client){candidate.dispose();return;}
    await client.self.enableVideo(candidate.track);
@@ -130,7 +133,7 @@
   if(phase==='removing')return;
   ++generation;phase='removing';greeted=false;greetingPending=false;warmupRemaining=0;warmupTotal=0;clearParticipantMemory(false);clearScreen();el('wlMaterialConsent').checked=false;lessonActive=false;activeTopic='';clearQuestion();stopHead();el('chazAutoHead').checked=false;el('chazLessonStatus').textContent='No active mini-lesson';stopVoice();++gestureEpoch;gesture='';gestureBusy=false;el('chazGestureStatus').textContent='No gesture selected';el('chazVoiceConsent').checked=false;controller?.abort();controller=null;
   if(clip)finishClip(true);stopSpeaking();
-  const client=bot,c=ctx,d=out,v=avatar;bot=null;ctx=null;out=null;botId='';history=[];avatar=null;avatarNotice='';v?.dispose();
+  const client=bot,c=ctx,d=out,v=avatar;try{artistAnalyser?.disconnect();}catch{}artistAnalyser=null;artistSamples=null;bot=null;ctx=null;out=null;botId='';history=[];avatar=null;avatarNotice='';v?.dispose();
   el('kostyaConsent').checked=false;el('kostyaPrompt').value='';el('kostyaAnswer').textContent='';
   try{await client?.leave()}catch{}for(const t of d?.stream.getTracks()||[])t.stop();try{await c?.close()}catch{}
   phase='idle';privateTurns=[];activeArtist=null;el('kostyaRemove').textContent='Remove '+profiles[selected].name;status('Chaz is not in the classroom.');sync();
@@ -203,7 +206,7 @@
    const buffer=await ctx.decodeAudioData(audio.bytes);
    if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
    if(!host()||!botJoined())throw Error('Chaz is no longer connected.');
-   const s=ctx.createBufferSource();s.buffer=selected==='kostya'?buffer:slowSpeech(buffer,.92);s.connect(out);source=s;phase='speaking';
+   const s=ctx.createBufferSource();s.buffer=selected==='kostya'?buffer:slowSpeech(buffer,.92);s.connect(activeArtist&&artistAnalyser?artistAnalyser:out);source=s;phase='speaking';
    if(!opening)history.push({role:'user',content:message});history.push({role:'assistant',content:r.reply});history=history.slice(-20);if(privateAI&&aiConfig?.saveFeedback){if(!opening&&!options.gestureAnswer)privateTurns.push({role:'user',content:message.slice(0,700)});privateTurns.push({role:'assistant',content:r.reply.slice(0,700)});privateTurns=privateTurns.slice(-80);}
    s.onended=()=>{if(source===s){source=null;try{s.disconnect()}catch{}phase='ready';autoTurnEpoch=null;armQuestion(r.reply);status('Chaz is ready for the next question.'+avatarNotice);sync();scheduleVoice(25);}};
    s.start();if(opening){greeted=true;warmupTotal=Number(el('wlWarmupLength').value)||0;warmupRemaining=warmupTotal;greetingPending=true;}else if(followup){warmupRemaining=Math.max(0,warmupTurn-1);greetingPending=warmupTurn>0;}updateWarmup();status('Chaz is speaking…');sync();
