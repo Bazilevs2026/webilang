@@ -12,14 +12,12 @@
  const status=document.createElement('span');status.id='wlNativeStatus';status.className='muted hidden';status.setAttribute('role','status');
  const stop=document.createElement('button');stop.type='button';stop.className='secondary hidden';stop.id='wlNativeStop';stop.textContent='Stop presenting';
  const take=document.createElement('button');take.type='button';take.className='secondary hidden';take.textContent='Take back control';
- const aiLabel=document.createElement('label');aiLabel.id='wlNativeAIConsent';aiLabel.className='muted hidden';aiLabel.title='Allow the AI tutor to receive an image of your shared work per reply (sent to OpenAI).';const aiCheck=document.createElement('input');aiCheck.type='checkbox';aiLabel.append(aiCheck,document.createTextNode(' AI can see my work'));
- aiCheck.onchange=()=>window.classroomMobileShare?.nativeVision?.(aiCheck.checked);
  stop.onclick=()=>window.classroomMobileShare?.stopNative?.();
  take.onclick=()=>window.classroomMobileShare?.takeBackNative?.();
  const fit=document.createElement('button');fit.type='button';fit.id='wlNativeFit';fit.className='secondary hidden';fit.textContent='Fit all';fit.title='Show the full image without cropping. Fill mode uses the whole area; scroll to see the rest.';
  let fitAll=false,shownGrant=null;
  fit.onclick=()=>{fitAll=!fitAll;fit.textContent=fitAll?'Fill area':'Fit all';fit.setAttribute('aria-pressed',String(fitAll));sizeImage();};
- head.append(status,aiLabel,stop,take,fit);
+ head.append(status,stop,take,fit);
  const viewer=document.createElement('div');viewer.className='hidden';viewer.style.cssText='flex:1;min-height:0;min-width:0;background:#f4f6f1;display:none;overflow:auto;position:relative;overscroll-behavior:contain;';
  const image=document.createElement('img');image.alt='Student’s shared lesson';image.style.cssText='width:auto;height:auto;max-width:none;max-height:none;display:none;margin:auto;';
  const notice=document.createElement('p');notice.style.cssText='padding:16px;text-align:center;color:#315a42;';viewer.append(image,notice);stage.append(viewer);
@@ -37,7 +35,7 @@
  function updateUI(){
   const local=localGrant(),g=hostGrant(),remote=host()&&g&&!el('room').classList.contains('remote-screen-open')&&!el('room').classList.contains('attachment-open');
   const presenting=!!local&&guest;el('room').classList.toggle('wl-native-presenting',presenting);el('room').classList.toggle('wl-native-view',!!remote);
-  fit.classList.toggle('hidden',!remote);status.classList.toggle('hidden',!presenting&&!g);stop.classList.toggle('hidden',!presenting);take.classList.toggle('hidden',!g);aiLabel.classList.toggle('hidden',!presenting);if(presenting)aiCheck.checked=!!local.vision;
+  fit.classList.toggle('hidden',!remote);status.classList.toggle('hidden',!presenting&&!g);stop.classList.toggle('hidden',!presenting);take.classList.toggle('hidden',!g);
   if(presenting){status.textContent=lastError||(local.visionPending?'AI permission pending':local.vision?'AI access allowed':'Presenting');status.title=lastError||(local.visionPending?'Waiting for the classroom to acknowledge your AI visual permission.':local.vision?'The classroom acknowledged your AI permission. The teacher must also enable visual access.':'Your module is shared with the teacher only.');}
   if(g)status.textContent='Student presenting · '+g.name;
   if(!remote){shownGrant=null;restoreFrame();return;}
@@ -159,7 +157,7 @@
   if(!h||!same(hostKey,h)){hostKey=h;latest=null;pending=null;highest=0;}
   if(g)void capture(g);updateUI();
  }
- function reset(){shownGrant=null;fit.classList.add('hidden');el('room').classList.remove('wl-native-presenting','wl-native-view');++epoch;clearInterval(timer);timer=0;if(channel){try{channel.off('broadcastedMessage',received);}catch{channel.removeListener?.('broadcastedMessage',received);}}channel=null;lastGrant=null;hostKey=null;latest=null;pending=null;highest=0;lastSent=0;lastAttempt=0;lastImage='';lastError='';clearDoc();restoreFrame();status.classList.add('hidden');stop.classList.add('hidden');take.classList.add('hidden');aiLabel.classList.add('hidden');}
+ function reset(){shownGrant=null;fit.classList.add('hidden');el('room').classList.remove('wl-native-presenting','wl-native-view');++epoch;clearInterval(timer);timer=0;if(channel){try{channel.off('broadcastedMessage',received);}catch{channel.removeListener?.('broadcastedMessage',received);}}channel=null;lastGrant=null;hostKey=null;latest=null;pending=null;highest=0;lastSent=0;lastAttempt=0;lastImage='';lastError='';clearDoc();restoreFrame();status.classList.add('hidden');stop.classList.add('hidden');take.classList.add('hidden');}
  function sync(isJoined){if(!isJoined){if(channel)reset();return;}const c=api?.participants;if(!c||c===channel)return;if(channel)reset();channel=c;channel.on?.('broadcastedMessage',received);timer=setInterval(pulse,400);pulse();}
  function visionPeer(){const g=hostGrant();return g&&g.vision?{id:g.peerId,name:g.name,module:g.title,native:true}:null;}
  function visionContext(peer){const g=hostGrant();if(!g||!g.vision||g.peerId!==peer.id||!latest?.image||!same(latest.grant,g)||Date.now()-latest.at>=STALE)return {};return {screenImage:latest.image,screenConsent:true,screenSource:'student-live-module',screenModule:g.title};}
