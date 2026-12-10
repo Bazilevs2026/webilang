@@ -83,7 +83,7 @@
  async function request(action,data={},binary=false,signal){
   const token=(await authClient.auth.getSession()).data.session?.access_token;
   if(!token)throw Error(privateAI?'Sign in to your Webilang account again.':'Sign in to your teacher account again.');
-  const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,...(privateAI?{aiLesson:aiLessonProof}:{invite:roomInvite,resume:roomResume}),language:el('kostyaLanguage').value,...data,teacher:selected,...(activeArtist&&['kostyaJoin','kostyaReply'].includes(action)?{artistRole:rolePayload()}: {})}),signal});
+  const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,...(privateAI?{aiLesson:aiLessonProof}:{invite:roomInvite,resume:roomResume}),language:el('kostyaLanguage').value,...data,teacher:selected,...(activeArtist&&['kostyaJoin','kostyaReply','kostyaSpeech'].includes(action)?{artistRole:rolePayload()}: {})}),signal});
   if(!response.ok){let d={};try{d=await response.json()}catch{}throw Error(d.error||'HTTP '+response.status);}
   return binary?{bytes:await response.arrayBuffer(),voice:response.headers.get('X-Webilang-Voice')}:response.json();
  }
@@ -188,6 +188,7 @@
    const imageKey=studentScreenKey;
    const r=opening?{reply:openingLine(language,peers().length>0,privateAI?[{name:el('name').value.trim().slice(0,42)}]:combinedMemory())}:await request('kostyaReply',{message,topic,privatePlan:privateAI?aiConfig?.plan:null,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:Number(el('chazLessonMinutes').value),approvedRules:privateAI?[]:readApproved(),chazRules:privateAI?[]:readChazRules(),teachingRules:privateAI?[]:(window.classroomTeachAI?.context(selected)||[]),gestureAnswer:options.gestureAnswer||null,greetingFollowup:route.warmup,warmupRemaining:warmupTurn,warmupTotal,participantMemory:combinedMemory(),memoryConsent:combinedMemory().length>0,...contextNow,materialQuestion:!!activeArtist||materialRequest||options.materialQuestion===true,allowMaterials:!activeArtist&&!socialOnly&&!studentPresenting&&visualNow.screenSource!=='student-live-module'&&contextNow.allowMaterials===true,...imageForReply,...(studentPresenting?{studentVisionState:imageForReply.screenImage?'ready':!studentScreen()?.allowed?'student-permission':!el('chazScreenConsent').checked?'teacher-permission':'waiting-frame'}:{})},false,controller.signal);
    if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
+   if(activeArtist&&r.artistRoleActive!==true)throw Error('Artist role was not confirmed by the server. Reinvite the artist.');
    if(!opening&&r.studentImageRead===true&&imageKey&&imageKey===studentScreenKey){visualReceipt={key:imageKey,at:Date.now()};syncScreen();}
    if(!opening&&r.materialRead===true&&el('wlMaterialConsent').checked)window.classroomMaterials?.markRead?.(r.materialSection,r);
    if(r.materialAction){
