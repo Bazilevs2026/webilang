@@ -42,7 +42,7 @@
   if(!canShareLive()||!local)return;
   const l=local,g=gen,seq=++guestSeq;l.vision=value===true;l.visionSeq=seq;syncLive();
   try{await send({action:'live-vision',id:l.id,seq,enabled:l.vision});}
-  catch{if(g===gen&&local===l&&l.visionSeq===seq){l.vision=false;syncLive();note('AI visual permission could not be sent. Try again.');}}
+  catch{if(g===gen&&local===l&&l.visionSeq===seq){l.vision=false;syncLive();if(value!==true&&api?.self?.screenShareEnabled===true){try{await api.self.disableScreenShare();}catch{}note('Could not revoke AI permission over the connection. Stop sharing if the live view is still active.');}else note('AI visual permission could not be sent. Try again.');}}
  }
  function clearLocalLive(){
   if(!local)return;
@@ -114,7 +114,7 @@
     if(item.size!==undefined&&(!Number.isFinite(Number(item.size))||Number(item.size)>MAX))return true;
     const name=cleanName(item.name||p.name);if(!imgs.length&&!docName(name))return true;f={sender,name,link,image:!!imgs.length};
    }else if(m.type!=='text'||p.action==='module'&&!modules.has(p.module))return true;
-   r.lastSeq=p.seq;if(p.action==='module'||p.action==='student-stop'){r.vision=false;r.liveModule=null;r.wasLive=false;}
+   r.lastSeq=p.seq;if(p.action==='module'||p.action==='student-stop'||p.action==='upload'){r.vision=false;r.liveModule=null;r.wasLive=false;}
    enqueue(async g=>{
     if(!grant(p.id,sender))return;
     if(p.action==='upload'){
@@ -145,7 +145,7 @@
   if(kind==='file'&&!allowedFile(f)){note('Choose a supported file up to 10 MB.');return;}
   if(kind==='module'&&!modules.has(mod))return;
   if(kind==='file'&&typeof chatConnection?.sendCustomMessage!=='function'){note('File sharing is not supported by this meeting.');return;}
-  if(kind==='module'&&api?.self?.screenShareEnabled===true){note('Stop your current live view before changing modules.');return;}if(kind==='module'){clearLocalLive();local.pendingModule=mod;}
+  if(api?.self?.screenShareEnabled===true){note('Stop your current live view before sharing another material.');return;}clearLocalLive();if(kind==='module')local.pendingModule=mod;
   busy=true;const g=gen,seq=++guestSeq;local.awaiting=seq;form();note(kind==='file'?'Uploading…':'Opening module…');
   try{
    if(kind==='module')await send({action:'module',id,module:mod,seq});
