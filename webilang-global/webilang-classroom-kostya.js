@@ -34,7 +34,7 @@
   if(studentScreenKey!==remote.key){clearScreen();studentScreenId=remote.peer.id;studentScreenKey=remote.key;}
   const consent=el('chazScreenConsent');consent.disabled=false;
   const ready=!!studentScreenContext().screenImage;
-  el('chazScreenStatus').textContent=!remote.allowed?'Student is presenting. Ask them to tick “AI can see my work”. Your permission can be set now.':!consent.checked?'Student has allowed AI access. Tick this checkbox to enable vision.':!ready?'AI vision enabled · waiting for a fresh student image.':visualReceipt?.key===remote.key&&Date.now()-visualReceipt.at<15000?'AI received the student’s image on the last reply.':'AI vision ready · '+remote.peer.name+' · '+remote.peer.module;
+  el('chazScreenStatus').textContent=!remote.allowed?'Student is presenting. Ask them to open Materials and enable AI access. Your permission can be set now.':!consent.checked?'Student has allowed AI access. Tick this checkbox to enable vision.':!ready?'AI vision enabled · waiting for a fresh student image.':visualReceipt?.key===remote.key&&Date.now()-visualReceipt.at<15000?'AI received the student’s image on the last reply.':'AI vision ready · '+remote.peer.name+' · '+remote.peer.module;
   return;
  }
  if(studentScreenId)clearScreen();
