@@ -9,6 +9,9 @@
     },
     "api/artlab-stock-practice.js": {
       "maxDuration": 45
+    },
+    "api/qwen-artist-research.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
