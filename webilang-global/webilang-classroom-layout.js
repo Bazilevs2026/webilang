@@ -125,7 +125,7 @@
   el('wlToolbar').classList.toggle('hidden',!joined);
   const sharing=joined&&api?.self?.screenShareEnabled===true;el('shareScreen').classList.toggle('hidden',sharing);el('stopShare').classList.toggle('hidden',!sharing);
   el('wlInvite').classList.toggle('hidden',!teacher||privateAI);
-  el('wlChaz').classList.toggle('hidden',!teacher);el('wlMaterials').classList.toggle('hidden',!teacher);
+  el('wlChaz').classList.toggle('hidden',!teacher);el('wlMaterials').classList.toggle('hidden',!joined||(!teacher&&!guest));el('wlMaterials').dataset.dock=guest?'mobile-share':'materials';
   el('wlRecord').classList.toggle('hidden',!recordedRoom||!teacher);
   el('wlLiveLabel').textContent=joined?'Live':'Ready';if(joined)el('newRoom').classList.add('hidden');if(!joined)el('wlParticipantCount').textContent='';
   if(joined&&!wasJoined){lostConnection=false;closeNative();if(current==='invite')open('');}
