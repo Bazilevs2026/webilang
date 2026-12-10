@@ -7,6 +7,7 @@ See tools/neural-avatar-benchmark.md for setup and usage.
 """
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import time
@@ -27,6 +28,14 @@ def existing(value):
     return p
 
 
+def interpreter(value):
+    # Preserve the virtual environment path; resolving its symlink can bypass it.
+    p = Path(value).expanduser().absolute()
+    if not p.is_file():
+        raise argparse.ArgumentTypeError(f"Interpreter missing: {p}")
+    return p
+
+
 def check_model(root, files):
     for f in files:
         if not (root / f).is_file():
@@ -39,9 +48,9 @@ def main():
     p.add_argument("--driving", required=True, type=existing)
     p.add_argument("--speech", required=True, type=existing)
     p.add_argument("--live-root", required=True, type=Path)
-    p.add_argument("--live-python", required=True, type=existing)
+    p.add_argument("--live-python", required=True, type=interpreter)
     p.add_argument("--muse-root", required=True, type=Path)
-    p.add_argument("--muse-python", required=True, type=existing)
+    p.add_argument("--muse-python", required=True, type=interpreter)
     p.add_argument("--output", required=True, type=Path, help="New empty output directory")
     p.add_argument("--seconds", type=float, default=8)
     a = p.parse_args()
@@ -55,6 +64,10 @@ def main():
     check_model(muse, ["scripts/inference.py", "models/musetalkV15/unet.pth",
                        "models/musetalkV15/musetalk.json"])
     out = a.output.resolve()
+    # Upstream MuseTalk uses unquoted shell commands for some paths. Restrict
+    # our generated input/output paths to safe ASCII characters.
+    if not re.fullmatch(r"/[A-Za-z0-9_./-]+", str(out)):
+        p.error("Use a Linux output path without spaces or shell characters, e.g. /tmp/avatar-test")
     out.mkdir(parents=True, exist_ok=True)
     if any(out.iterdir()):
         p.error("--output must be empty; prior results will not be overwritten")
@@ -84,15 +97,21 @@ def main():
     t = run([a.live_python, "inference.py", "-s", photo, "-d", drive,
              "--flag_crop_driving_video", "--output-dir", live_out], cwd=live)
     candidates = [x for x in live_out.glob("*.mp4") if not x.stem.endswith("_concat")]
-    if len(candidates) != 1:
+    if len(candidates) != 1 or candidates[0].stat().st_size == 0:
         raise SystemExit(f"Expected one LivePortrait animation, found {candidates}")
     live_video = out/"liveportrait.mp4"
     shutil.copyfile(candidates[0], live_video)
     report["results"].append({"model": "LivePortrait", "video": live_video.name,
                               "render_seconds": t, "cost_usd": None})
     save()
+    # Use a stationary video for the MuseTalk baseline. This also avoids the
+    # upstream still-image cleanup bug and holds FPS constant across tests.
+    still_video = out/"still.mp4"
+    run(["ffmpeg", "-nostdin", "-v", "error", "-loop", "1", "-i", photo,
+         "-t", str(duration(wav)), "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2,fps=25",
+         "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", still_video])
     # JSON is a valid YAML subset; avoids injecting unescaped user paths into YAML.
-    for model, visual in [("MuseTalk 1.5", photo), ("Combined", live_video)]:
+    for model, visual in [("MuseTalk 1.5", still_video), ("Combined", live_video)]:
         slug = "musetalk" if model.startswith("Muse") else "combined"
         config = out/f"{slug}.yaml"
         config.write_text(json.dumps({"task_0": {"video_path": str(visual),
@@ -103,11 +122,13 @@ def main():
                  "--result_dir", result_dir, "--unet_model_path", "models/musetalkV15/unet.pth",
                  "--unet_config", "models/musetalkV15/musetalk.json", "--version", "v15",
                  "--fps", "25", "--ffmpeg_path", Path(shutil.which("ffmpeg")).parent], cwd=muse)
-        candidates = list(result_dir.rglob("*.mp4"))
+        candidates = [x for x in result_dir.rglob("*.mp4") if not x.name.startswith("temp_") and not x.stem.endswith("_concat") and x.stat().st_size>0]
         if len(candidates) != 1:
             raise SystemExit(f"Expected one {model} output, found {candidates}; inspect {result_dir}")
         final = out/f"{slug}.mp4"
         shutil.copyfile(candidates[0], final)
+        if abs(duration(final)-duration(wav)) > .5:
+            raise SystemExit(f"{model} output duration differs from speech; inspect {final}")
         report["results"].append({"model": model, "video": final.name,
                                   "render_seconds": t, "cost_usd": None})
         save()
