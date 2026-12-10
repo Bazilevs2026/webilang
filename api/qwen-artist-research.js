@@ -29,6 +29,20 @@ async function classroomTeacher(req) {
   miro:{artist:'Joan Miró',work:'Portrait de Madame K., 1924',search:'Search in English, Spanish, Catalan or French as useful. Prioritize artist interviews, writings, foundations and museums.'}
  });
  const MODEL='qwen3.7-plus',running=new Set(),recent=new Map();
+ // Published list prices, not an invoice; discounts/cache credits and actual retrieval billing may differ.
+ const PRICE_DATE='2026-12-10',PRICE_SOURCE='https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus',SEARCH_PRICE_SOURCE='https://www.alibabacloud.com/help/en/model-studio/web-search';
+ function estimateCost(usage,scope){
+  const valid=n=>Number.isSafeInteger(n)&&n>=0;
+  let input=valid(usage.inputTokens)?usage.inputTokens:null,output=valid(usage.outputTokens)?usage.outputTokens:null,total=valid(usage.totalTokens)?usage.totalTokens:null;
+  if(input===null&&output!==null&&total!==null&&total>=output)input=total-output;
+  if(output===null&&input!==null&&total!==null&&total>=input)output=total-input;
+  const global=scope==='global',large=input!==null?input>256000:total!==null&&total<=256000?false:null;
+  const inputRate=large===null?null:global?(large?.826:.276):(large?1.2:.4),outputRate=large===null?null:global?(large?3.301:1.101):(large?4.8:1.6),searchRate=global?.000573411:.01;
+  const inputUsd=input!==null&&inputRate!==null?input*inputRate/1000000:null,outputUsd=output!==null&&outputRate!==null?output*outputRate/1000000:null,searchUsd=valid(usage.searchCount)?usage.searchCount*searchRate:null;
+  const exact=inputUsd!==null&&outputUsd!==null&&searchUsd!==null;
+  const bounds=!exact&&total!==null&&inputRate!==null&&searchUsd!==null?[total*Math.min(inputRate,outputRate)/1000000+searchUsd,total*Math.max(inputRate,outputRate)/1000000+searchUsd]:null;
+  return {scope,date:PRICE_DATE,inputTokens:input,outputTokens:output,inputRate,outputRate,searchRate,inputUsd,outputUsd,searchUsd,totalUsd:exact?inputUsd+outputUsd+searchUsd:null,bounds,priceSource:PRICE_SOURCE,searchPriceSource:SEARCH_PRICE_SOURCE};
+ }
  function cleanSource(row){
   try{const u=new URL(row.url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.href.length>2500)return null;
    const index=Number(row.index);return {index:Number.isSafeInteger(index)&&index>0?index:null,title:String(row.title||u.hostname).slice(0,250),url:u.href};
@@ -36,7 +50,7 @@ async function classroomTeacher(req) {
  }
  async function collect(response,signal){
   if(!response.body||!String(response.headers.get('content-type')).includes('text/event-stream'))throw Error('Invalid search stream');
-  const decoder=new TextDecoder(),reader=response.body.getReader(),sources=new Map();let buf='',answer='',usage=null,finished=false,bytes=0,timedOut=false,searchCount=null,requestId='',sourceEvents=0;
+  const decoder=new TextDecoder(),reader=response.body.getReader(),sources=new Map();let buf='',answer='',usage=null,finished=false,bytes=0,timedOut=false,searchCount=null,requestId='',sourceEvents=0,tokenUsage={};
   function line(l){
    if(!l.startsWith('data:'))return;const payload=l.slice(5).trim();if(!payload)return;if(payload==='[DONE]')return;
    const x=JSON.parse(payload);if(x.code||x.error)throw Error('Qwen search event failed');
@@ -44,11 +58,11 @@ async function classroomTeacher(req) {
    const rows=x.output?.search_info?.search_results;if(Array.isArray(rows)&&rows.length){sourceEvents++;for(const row of rows){const src=cleanSource(row);if(src&&sources.size<80)sources.set((src.index??'')+'|'+src.url,src);}}
    const count=x.usage?.plugins?.search?.count;if(Number.isSafeInteger(count)&&count>=0)searchCount=Math.max(searchCount??0,count);
    for(const c of x.output?.choices||[]){if(c.finish_reason==='stop'||c.finish_reason==='length')finished=c.finish_reason;if(Array.isArray(c.message?.content))for(const part of c.message.content){if(typeof part.text==='string')answer+=part.text;}else if(typeof c.message?.content==='string')answer+=c.message.content;}
-   if(x.usage)usage=x.usage;if(answer.length>20000)throw Error('Research answer too large');
+   if(x.usage){usage=x.usage;for(const k of ['input_tokens','output_tokens','total_tokens'])if(Number.isSafeInteger(x.usage[k])&&x.usage[k]>=0)tokenUsage[k]=Math.max(tokenUsage[k]??0,x.usage[k]);}if(answer.length>20000)throw Error('Research answer too large');
   }
   try{while(true){const {value,done}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>3*1024*1024)throw Error('Research stream too large');buf+=decoder.decode(value,{stream:true});let i;while((i=buf.indexOf('\n'))>=0){line(buf.slice(0,i).trimEnd());buf=buf.slice(i+1);}}buf+=decoder.decode();if(buf.trim())line(buf.trimEnd());}catch(e){if(signal?.aborted&&(signal.reason?.name==='TimeoutError'||signal.reason?.name==='AbortError'))timedOut=true;else throw e;}finally{await reader.cancel().catch(()=>{});}
   const num=n=>Number.isSafeInteger(n)&&n>=0?n:null;
-  return {answer:answer.trim(),sources:[...sources.values()].sort((a,b)=>(a.index||999)-(b.index||999)),usage:{inputTokens:num(usage?.input_tokens),outputTokens:num(usage?.output_tokens),totalTokens:num(usage?.total_tokens),searchCount},complete:finished==='stop'&&!timedOut,timedOut,requestId,sourceEvents};
+  return {answer:answer.trim(),sources:[...sources.values()].sort((a,b)=>(a.index||999)-(b.index||999)),usage:{inputTokens:num(tokenUsage.input_tokens),outputTokens:num(tokenUsage.output_tokens),totalTokens:num(tokenUsage.total_tokens),searchCount},complete:finished==='stop'&&!timedOut,timedOut,requestId,sourceEvents};
  }
  module.exports=async function handler(req,res){
   res.setHeader('Cache-Control','no-store');
@@ -69,8 +83,9 @@ async function classroomTeacher(req) {
    const result=await collect(response,signal);
    if(!result.answer&&!result.sources.length)return res.status(result.timedOut?504:502).json({error:result.timedOut?'Qwen did not finish within '+timeout/1000+' seconds. '+(deep?'Try a narrower question.':'Try Deep research for a longer search window.'):'Qwen returned no research answer or sources.',model:MODEL});
    const searchConfirmed=result.sources.length>0&&(result.usage.searchCount===null||result.usage.searchCount>0);
+   const pricingScope=process.env.QWEN_RESEARCH_PRICING_SCOPE==='global'?'global':'international';
    // Fail closed: never expose an ungrounded model answer as research notes.
-   return res.status(200).json({...result,answer:searchConfirmed?result.answer:'',complete:searchConfirmed&&result.complete,artist:a.artist,work:a.work,model:MODEL,elapsedMs:Date.now()-start,mode:deep?'deep':'quick',searchConfirmed,reviewRequired:true});
+   return res.status(200).json({...result,answer:searchConfirmed?result.answer:'',complete:searchConfirmed&&result.complete,artist:a.artist,work:a.work,model:MODEL,elapsedMs:Date.now()-start,mode:deep?'deep':'quick',searchConfirmed,artistId:body.artist,language:body.language,question:body.question.trim(),cost:estimateCost(result.usage,pricingScope),reviewRequired:true});
   }catch(e){const timedOut=signal.aborted||e.name==='TimeoutError'||e.name==='AbortError';return res.status(timedOut?504:502).json({error:timedOut?'Qwen search exceeded '+timeout/1000+' seconds. '+(deep?'Try a more focused question.':'Try Deep research for a longer search window.'):'Qwen research did not return a usable stream. Check the model and try again.',model:MODEL});}
   finally{running.delete(uid);}
  };
