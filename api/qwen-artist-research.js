@@ -34,14 +34,16 @@ async function classroomTeacher(req) {
  function estimateCost(usage,scope){
   const valid=n=>Number.isSafeInteger(n)&&n>=0;
   let input=valid(usage.inputTokens)?usage.inputTokens:null,output=valid(usage.outputTokens)?usage.outputTokens:null,total=valid(usage.totalTokens)?usage.totalTokens:null;
+  // Only infer a missing count when the reported total supports it.
   if(input===null&&output!==null&&total!==null&&total>=output)input=total-output;
   if(output===null&&input!==null&&total!==null&&total>=input)output=total-input;
+  const inconsistent=total!==null&&((input!==null&&input>total)||(output!==null&&output>total)||(input!==null&&output!==null&&input+output!==total));
   const global=scope==='global',large=input!==null?input>256000:total!==null&&total<=256000?false:null;
-  const inputRate=large===null?null:global?(large?.826:.276):(large?1.2:.4),outputRate=large===null?null:global?(large?3.301:1.101):(large?4.8:1.6),searchRate=global?.000573411:.01;
-  const inputUsd=input!==null&&inputRate!==null?input*inputRate/1000000:null,outputUsd=output!==null&&outputRate!==null?output*outputRate/1000000:null,searchUsd=valid(usage.searchCount)?usage.searchCount*searchRate:null;
-  const exact=inputUsd!==null&&outputUsd!==null&&searchUsd!==null;
-  const bounds=!exact&&total!==null&&inputRate!==null&&searchUsd!==null?[total*Math.min(inputRate,outputRate)/1000000+searchUsd,total*Math.max(inputRate,outputRate)/1000000+searchUsd]:null;
-  return {scope,date:PRICE_DATE,inputTokens:input,outputTokens:output,inputRate,outputRate,searchRate,inputUsd,outputUsd,searchUsd,totalUsd:exact?inputUsd+outputUsd+searchUsd:null,bounds,priceSource:PRICE_SOURCE,searchPriceSource:SEARCH_PRICE_SOURCE};
+  const inputRate=large===null?null:global?(large?0.826:0.276):(large?1.2:0.4),outputRate=large===null?null:global?(large?3.301:1.101):(large?4.8:1.6),searchRate=global?0.000573411:0.01;
+  const inputUsd=!inconsistent&&input!==null&&inputRate!==null?input*inputRate/1000000:null,outputUsd=!inconsistent&&output!==null&&outputRate!==null?output*outputRate/1000000:null,searchUsd=valid(usage.searchCount)?usage.searchCount*searchRate:null;
+  const calculable=inputUsd!==null&&outputUsd!==null&&searchUsd!==null;
+  const bounds=!inconsistent&&!calculable&&total!==null&&inputRate!==null&&searchUsd!==null?[total*Math.min(inputRate,outputRate)/1000000+searchUsd,total*Math.max(inputRate,outputRate)/1000000+searchUsd]:null;
+  return {scope,date:PRICE_DATE,inputTokens:input,outputTokens:output,searchCount:valid(usage.searchCount)?usage.searchCount:null,inputRate,outputRate,searchRate,inputUsd,outputUsd,searchUsd,totalUsd:calculable?inputUsd+outputUsd+searchUsd:null,bounds,inconsistent,priceSource:PRICE_SOURCE,searchPriceSource:SEARCH_PRICE_SOURCE};
  }
  function cleanSource(row){
   try{const u=new URL(row.url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.href.length>2500)return null;
