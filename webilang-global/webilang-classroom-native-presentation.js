@@ -7,7 +7,7 @@
  const localGrant=()=>window.classroomMobileShare?.nativeLocal?.()||null;
  const hostGrant=()=>window.classroomMobileShare?.nativeHost?.()||null;
  const same=(a,b)=>!!a&&!!b&&a.id===b.id&&a.epoch===b.epoch&&a.module===b.module&&a.peerId===b.peerId;
- let channel=null,timer=0,renderPromise=null,captureBusy=false,epoch=0,frameSeq=0,lastSent=0,lastImage='',lastGrant=null,latest=null,pending=null,highest=0,pointer=null,docSeen=null,docCleanup=[],lastError='',hostKey=null,previousDisplay=null;
+ let channel=null,timer=0,renderPromise=null,captureBusy=false,epoch=0,frameSeq=0,lastSent=0,lastAttempt=0,lastImage='',lastGrant=null,latest=null,pending=null,highest=0,pointer=null,docSeen=null,docCleanup=[],lastError='',hostKey=null,previousDisplay=null;
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const status=document.createElement('span');status.id='wlNativeStatus';status.className='muted hidden';status.setAttribute('role','status');
  const stop=document.createElement('button');stop.type='button';stop.className='secondary hidden';stop.textContent='Stop presenting';
@@ -75,8 +75,8 @@
   }return true;
  }
  async function capture(g){
-  if(captureBusy||!channel||Date.now()-lastSent<1400||api?.self?.screenShareEnabled===true)return;
-  captureBusy=true;const token=epoch;try{
+  if(captureBusy||!channel||Date.now()-lastAttempt<1500||api?.self?.screenShareEnabled===true)return;
+  captureBusy=true;lastAttempt=Date.now();const token=epoch;try{
    const data=await snapshot(g,token);
    if(token!==epoch||!same(localGrant(),g))return;
    if(data!==lastImage||Date.now()-lastSent>=5000){if(await sendFrame(g,data,token)){lastImage=data;lastSent=Date.now();}}
@@ -102,11 +102,11 @@
  }
  function pulse(){
   const g=localGrant(),h=hostGrant();
-  if(!same(lastGrant,g)&&!(lastGrant===null&&g===null)){++epoch;lastGrant=g;lastSent=0;lastImage='';lastError='';clearDoc();}
+  if(!same(lastGrant,g)&&!(lastGrant===null&&g===null)){++epoch;lastGrant=g;lastSent=0;lastAttempt=0;lastImage='';lastError='';clearDoc();}
   if(!h||!same(hostKey,h)){hostKey=h;latest=null;pending=null;highest=0;}
   if(g)void capture(g);updateUI();
  }
- function reset(){++epoch;clearInterval(timer);timer=0;if(channel){try{channel.off('broadcastedMessage',received);}catch{channel.removeListener?.('broadcastedMessage',received);}}channel=null;lastGrant=null;hostKey=null;latest=null;pending=null;highest=0;lastSent=0;lastImage='';lastError='';clearDoc();restoreFrame();status.classList.add('hidden');stop.classList.add('hidden');take.classList.add('hidden');aiLabel.classList.add('hidden');}
+ function reset(){++epoch;clearInterval(timer);timer=0;if(channel){try{channel.off('broadcastedMessage',received);}catch{channel.removeListener?.('broadcastedMessage',received);}}channel=null;lastGrant=null;hostKey=null;latest=null;pending=null;highest=0;lastSent=0;lastAttempt=0;lastImage='';lastError='';clearDoc();restoreFrame();status.classList.add('hidden');stop.classList.add('hidden');take.classList.add('hidden');aiLabel.classList.add('hidden');}
  function sync(isJoined){if(!isJoined){if(channel)reset();return;}const c=api?.participants;if(!c||c===channel)return;if(channel)reset();channel=c;channel.on?.('broadcastedMessage',received);timer=setInterval(pulse,400);pulse();}
  function visionPeer(){const g=hostGrant();return g&&g.vision?{id:g.peerId,name:g.name,module:g.title,native:true}:null;}
  function visionContext(peer){const g=hostGrant();if(!g||!g.vision||g.peerId!==peer.id||!latest?.image||!same(latest.grant,g)||Date.now()-latest.at>=STALE)return {};return {screenImage:latest.image,screenConsent:true,screenSource:'student-live-module',screenModule:g.title};}
