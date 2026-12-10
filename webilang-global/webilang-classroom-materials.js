@@ -10,7 +10,9 @@
  const frame=el('lessonFrame');
  function say(t){el('lessonControlStatus').textContent=t;}
  function updateSelect(){const select=el('lessonSection');select.replaceChildren();if(state.kind==='page'&&state.page==='happiness'){M.happinessSections.forEach(x=>select.append(new Option(x.title,x.id)));select.value=state.pageSection||'read';}else if(state.kind==='slides'){M.slides.forEach((s,i)=>select.append(new Option((i+1)+' · '+s.title,String(i+1))));select.value=String(state.slide+1);}else{M.sections.forEach(x=>select.append(new Option(x.title,x.id)));select.value=state.section;}}
+ function studentPresenting(){return guest&&window.classroomMobileShare?.canShareLive?.()===true;}
  function selectModuleTab(){
+  if(studentPresenting())return;
   if(!loaded||state.kind!=='module')return;
   try{
    if(frame.contentWindow.location.origin!==location.origin||frame.contentWindow.location.pathname!=='/jobs/a2/index.html')return;
@@ -23,6 +25,7 @@
   try{const u=frame.contentWindow.location;if(u.origin!==location.origin||!['/happiness-c1/','/happiness-c1/index.html'].includes(u.pathname))return null;return frame.contentDocument;}catch{return null;}
  }
  function selectHappinessTab(){
+  if(studentPresenting())return;
   const doc=happinessDoc();if(!doc)return;
   const id=state.pageSection||'read',tab=doc.querySelector('.nav button[data-go="'+id+'"]');
   if(tab&&!doc.getElementById(id)?.classList.contains('active')){applying=true;try{tab.click();}finally{applying=false;}}
@@ -40,7 +43,7 @@
    const happiness=happinessDoc();
    if(happiness){
     loaded=true;happiness.addEventListener('click',e=>{
-     const tab=e.target.closest?.('button[data-go]');if(!tab||applying)return;const id=tab.dataset.go;
+     const tab=e.target.closest?.('button[data-go]');if(!tab||applying||studentPresenting())return;const id=tab.dataset.go;
      if(!M.happinessSections.some(x=>x.id===id))return;
      e.preventDefault();e.stopImmediatePropagation();
      if(host()&&!busy&&id!==state.pageSection)manual({action:'open_page_section',pageSection:id});
@@ -51,7 +54,7 @@
    const doc=frame.contentDocument,style=doc.createElement('style');style.textContent='.jfloat, #jCoachFrameHost, [data-tab="mywords"], [data-tab="mygrammar"]{display:none!important}';doc.head.append(style);
    // Direct teacher tab navigation uses the same validated classroom broadcast as the toolbar.
    doc.addEventListener('click',e=>{
-    const tab=e.target.closest?.('button[data-tab]');if(!tab||applying)return;
+    const tab=e.target.closest?.('button[data-tab]');if(!tab||applying||studentPresenting())return;
     const id=tab.dataset.tab;if(!M.sections.some(x=>x.id===id)){e.preventDefault();e.stopImmediatePropagation();return;}
     if(!host()||busy){e.preventDefault();e.stopImmediatePropagation();return;}
     e.preventDefault();e.stopImmediatePropagation();if(id!==state.section)manual({action:'open_section',section:id});
