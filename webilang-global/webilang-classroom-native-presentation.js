@@ -38,7 +38,7 @@
   const local=localGrant(),g=hostGrant(),remote=host()&&g&&!el('room').classList.contains('remote-screen-open')&&!el('room').classList.contains('attachment-open');
   const presenting=!!local&&guest;el('room').classList.toggle('wl-native-presenting',presenting);el('room').classList.toggle('wl-native-view',!!remote);
   fit.classList.toggle('hidden',!remote);status.classList.toggle('hidden',!presenting&&!g);stop.classList.toggle('hidden',!presenting);take.classList.toggle('hidden',!g);aiLabel.classList.toggle('hidden',!presenting);if(presenting)aiCheck.checked=!!local.vision;
-  if(presenting){status.textContent=lastError||'Presenting';status.title=lastError||'Your module is shared with the teacher';}
+  if(presenting){status.textContent=lastError||(local.visionPending?'AI permission pending':local.vision?'AI access allowed':'Presenting');status.title=lastError||(local.visionPending?'Waiting for the classroom to acknowledge your AI visual permission.':local.vision?'The classroom acknowledged your AI permission. The teacher must also enable visual access.':'Your module is shared with the teacher only.');}
   if(g)status.textContent='Student presenting · '+g.name;
   if(!remote){shownGrant=null;restoreFrame();return;}
   if(!same(shownGrant,g)){shownGrant=g;fitAll=false;fit.textContent='Fit all';fit.setAttribute('aria-pressed','false');viewer.scrollLeft=0;viewer.scrollTop=0;if(!el('dock-mobile-share').classList.contains('hidden'))window.classroomLayout?.openPanel('');}
