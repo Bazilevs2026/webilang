@@ -119,7 +119,7 @@
   return true;
  }
  function reset(){lastRead=null;++generation;wasConnected=false;busy=false;state=M.initial();revision=0;lastTime=0;lastId='';peersKey='';clearTimeout(replayTimer);el('lessonAI').checked=false;detachObserver();render();say('');}
- function manual(action){const next=M.apply(state,action);if(next)void publish(next);}
+ function manual(action){const next=M.apply(state,action);if(next){if(host()&&window.classroomMobileShare?.nativeHost?.())void window.classroomMobileShare.takeBackNative();void publish(next);}}
  el('lessonModule').onclick=()=>manual({action:'open_module',section:'vocab'});
  el('lessonPresentation').onclick=()=>manual({action:'show_presentation',slide:1});
  el('lessonPrev').onclick=()=>manual({action:'previous_page'});el('lessonNext').onclick=()=>manual({action:'next_page'});
