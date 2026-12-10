@@ -11,7 +11,7 @@
       "maxDuration": 45
     },
     "api/qwen-artist-research.js": {
-      "maxDuration": 60
+      "maxDuration": 300
     }
   },
   "rewrites": [
