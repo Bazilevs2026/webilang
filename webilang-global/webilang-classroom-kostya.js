@@ -42,7 +42,20 @@
  function drawingContext(){if(!el('chazScreenConsent').checked)return {};const source=drawingCanvas();if(!source)return {};try{const c=document.createElement('canvas'),scale=Math.min(1,1280/Math.max(source.width,source.height));c.width=Math.max(1,Math.round(source.width*scale));c.height=Math.max(1,Math.round(source.height*scale));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(source,0,0,c.width,c.height);let screenImage=c.toDataURL('image/jpeg',.9);if(screenImage.length>750000)screenImage=c.toDataURL('image/jpeg',.6);if(screenImage.length>750000||!screenImage.startsWith('data:image/jpeg;base64,'))return {};el('chazScreenStatus').textContent='Current Art Lab drawing prepared for this reply.';return {screenImage,screenConsent:true,screenSource:'art-lab-drawing'};}catch{return {};}}
  el('chazScreenConsent').onchange=()=>{if(!el('chazScreenConsent').checked&&screenPreview){screenPreview.pause();screenPreview.srcObject=null;screenPreview=null;}syncScreen();};
  function screenContext(){if(studentScreenId||studentScreen())return studentScreenContext();const drawing=drawingContext();if(drawing.screenImage)return drawing;const v=screenPreview,t=screenTrack;if(!host()||!botJoined()||!el('chazScreenConsent').checked||!api.self.screenShareEnabled||api.self.screenShareTracks?.video!==t||t?.readyState!=='live'||t.muted||!v||v.readyState<2||!v.videoWidth)return {};try{const canvas=document.createElement('canvas'),scale=Math.min(1,1920/Math.max(v.videoWidth,v.videoHeight));canvas.width=Math.max(1,Math.round(v.videoWidth*scale));canvas.height=Math.max(1,Math.round(v.videoHeight*scale));canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height);let screenImage=canvas.toDataURL('image/jpeg',.82);if(screenImage.length>750000)screenImage=canvas.toDataURL('image/jpeg',.56);if(screenImage.length>750000){el('chazScreenStatus').textContent='Screen image too large; try a smaller window.';return {};}el('chazScreenStatus').textContent='Current shared-screen image prepared for this turn.';return {screenImage,screenConsent:true};}catch{return {};}}
- const profiles={chaz:{name:'Chaz',language:'en'},kostya:{name:'Kostya',language:'en'},nova:{name:'Nova',language:'en'}};let selected='chaz';const teacherName=()=>profiles[selected].name;
+ const profiles={chaz:{name:'Chaz',language:'en'},kostya:{name:'Kostya',language:'en'},nova:{name:'Nova',language:'en'}};let selected='chaz',activeArtist=null,artistRows=[],artworkRows=[],artistBusy=false,artistLoadEpoch=0;
+ const teacherName=()=>activeArtist?activeArtist.name:profiles[selected].name;
+ const artistPanel=document.createElement('details');artistPanel.style.cssText='margin:8px 0;padding:8px;border:1px solid #d5e0d4;border-radius:8px';
+ artistPanel.innerHTML='<summary style="font-weight:700;cursor:pointer">Meet the Artist</summary><p class="muted">Choose an artist with reviewed research. One AI participant, existing voice, disclosed simulation.</p><button type="button" class="secondary" id="wlArtistLoad">Load artists</button><div id="wlArtistFields" hidden><label>Artist<select id="wlArtistSelect"><option value="">Normal AI teacher</option></select></label><label>Artwork<select id="wlArtistWork"></select></label><label>Roleplay<select id="wlArtistMode"><option value="interview">Interview</option><option value="debate">Debate</option><option value="workshop">Creative workshop</option></select></label><p class="muted">Portrait from Artist Studio, or initials if none. To change roles, remove the current AI participant and invite again.</p></div><p id="wlArtistStatus" class="muted" role="status"></p><a href="/webilang-global/qwen-research-lab.html" target="_blank" rel="noopener">Artist Studio / research</a>';
+ el('kostyaState').before(artistPanel);
+ function artistOptions(node,rows,label,empty){node.replaceChildren();if(empty){const o=document.createElement('option');o.value='';o.textContent=empty;node.append(o);}for(const row of rows){const o=document.createElement('option');o.value=row.id;o.textContent=row[label];node.append(o);}}
+ function chosenArtistRole(){const a=artistRows.find(x=>x.id===el('wlArtistSelect').value),w=artworkRows.find(x=>x.id===el('wlArtistWork').value&&x.artist_id===a?.id);return a&&w?{artistId:a.id,artworkId:w.id,name:a.name,mode:el('wlArtistMode').value}:null;}
+ function artistControls(){artistPanel.hidden=privateAI;const locked=phase!=='idle'||artistBusy;for(const id of ['wlArtistLoad','wlArtistSelect','wlArtistWork','wlArtistMode'])el(id).disabled=locked;el('wlArtistWork').disabled||=!el('wlArtistSelect').value;el('wlArtistMode').disabled||=!el('wlArtistSelect').value;const chosen=chosenArtistRole();if(phase==='idle'){el('wlSelectedTeacher').textContent=chosen?chosen.name+' · AI simulation':profiles[selected].name+' · AI';el('kostyaInvite').textContent=chosen?'Invite artist':'Invite '+profiles[selected].name;if(artistBusy||el('wlArtistSelect').value&&!chosen)el('kostyaInvite').disabled=true;}else if(activeArtist){el('wlSelectedTeacher').textContent=activeArtist.name+' · AI simulation';el('kostyaRemove').textContent='End artist role';}}
+ async function loadArtistCatalog(){if(!host()||privateAI||phase!=='idle'||artistBusy)return;artistBusy=true;const epoch=++artistLoadEpoch;el('wlArtistStatus').textContent='Loading artists…';sync();try{const {data:session}=await authClient.auth.getSession();const uid=session?.session?.user?.id;if(!uid)throw Error('Sign in again.');const [a,w]=await Promise.all([authClient.from('webilang_artists').select('id,name').eq('owner_id',uid).order('name'),authClient.from('webilang_artworks').select('id,artist_id,title').eq('owner_id',uid).order('title')]);if(a.error||w.error)throw a.error||w.error;if(epoch!==artistLoadEpoch||!host())return;artistRows=a.data||[];artworkRows=w.data||[];artistOptions(el('wlArtistSelect'),artistRows,'name','Normal AI teacher');artistOptions(el('wlArtistWork'),[],'title','Choose an artist');el('wlArtistFields').hidden=false;el('wlArtistStatus').textContent=artistRows.length+' artists · choose a work with reviewed research.';}catch(e){el('wlArtistStatus').textContent=e.message||'Catalog unavailable.';}finally{if(epoch===artistLoadEpoch){artistBusy=false;sync();}}}
+ el('wlArtistLoad').onclick=()=>void loadArtistCatalog();
+ el('wlArtistSelect').onchange=()=>{artistOptions(el('wlArtistWork'),artworkRows.filter(x=>x.artist_id===el('wlArtistSelect').value),'title','Choose artwork');sync();};
+ el('wlArtistWork').onchange=sync;
+ async function getArtistPortrait(role){try{const uid=(await authClient.auth.getSession()).data.session?.user?.id;if(!uid)return '';const {data,error}=await authClient.from('webilang_artists').select('portrait_data').eq('owner_id',uid).eq('id',role.artistId).maybeSingle();return !error&&typeof data?.portrait_data==='string'?data.portrait_data:'';}catch{return '';}}
+ function rolePayload(){return activeArtist?{artistId:activeArtist.artistId,artworkId:activeArtist.artworkId,mode:activeArtist.mode}:undefined;}
  function ruleKey(){return 'webilang.'+selected+'.approved.v1';}
  function selectTeacher(id){if(phase!=='idle'||!profiles[id])return;selected=id;el('wlSelectedTeacher').textContent=teacherName()+' · AI';el('kostyaInvite').textContent='Invite '+teacherName();el('kostyaRemove').textContent='Remove '+teacherName();el('kostyaPrompt').placeholder='Ask '+teacherName()+'…';el('kostyaAsk').textContent='Send to '+teacherName();el('kostyaLanguage').value=profiles[id].language;el('chazTrainContext').value='';el('chazTrainResponse').value='';el('chazTrainStatus').textContent='Only approved rules are saved on this browser.';renderChazRules();status('Invite Chaz to join.');sync();}
  document.querySelectorAll('[data-teacher]').forEach(b=>b.onclick=()=>selectTeacher(b.dataset.teacher));
@@ -52,7 +65,7 @@
  function status(text){el('kostyaState').textContent=String(text).replace(/\bChaz\b/g,teacherName());}
  function sync(){
   const joined=host();window.classroomTeachAI?.sync(joined,selected);syncScreen();syncParticipantMemory();el('kostyaPilot').classList.toggle('hidden',!joined);
-  if(!joined){if(phase!=='idle'&&phase!=='removing')void remove();return;}
+  if(!joined){artistPanel.hidden=true;if(phase!=='idle'&&phase!=='removing')void remove();return;}
   const key=peers().map(p=>p.userId||p.id).sort().join('|');
   if(key!==peerKey){peerKey=key;clearParticipantMemory(true);clearScreen();el('wlMaterialConsent').checked=false;el('wlMaterialAwareness').textContent='';clearQuestion();stopHead();el('chazAutoHead').checked=false;el('kostyaConsent').checked=false;el('chazVoiceConsent').checked=false;stopVoice('Participants changed · obtain agreement again.');if(clip)finishClip(true);}
   if(bot&&phase==='ready'&&!botJoined())status('Chaz is waiting to join or reconnect. Check meeting controls.');
@@ -65,17 +78,18 @@
   el('kostyaEndClip').disabled=!clip;
   el('kostyaCancelClip').disabled=!clip;
   el('kostyaStop').disabled=!source;
-  el('chazVoiceStart').disabled=!ready||voiceOn||!el('chazVoiceConsent').checked||!window.MediaRecorder;el('chazVoiceStop').disabled=!voiceOn;el('chazCheckUnderstanding').disabled=!ready&&!(phase==='ready'&&botJoined()&&clip?.auto);el('chazGesture').disabled=!ready||gestureBusy||!api?.self?.videoEnabled;
+  el('chazVoiceStart').disabled=!ready||voiceOn||!el('chazVoiceConsent').checked||!window.MediaRecorder;el('chazVoiceStop').disabled=!voiceOn;el('chazCheckUnderstanding').disabled=!ready&&!(phase==='ready'&&botJoined()&&clip?.auto);el('chazGesture').disabled=!ready||gestureBusy||!api?.self?.videoEnabled;artistControls();
  }
  async function request(action,data={},binary=false,signal){
   const token=(await authClient.auth.getSession()).data.session?.access_token;
   if(!token)throw Error(privateAI?'Sign in to your Webilang account again.':'Sign in to your teacher account again.');
-  const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,...(privateAI?{aiLesson:aiLessonProof}:{invite:roomInvite,resume:roomResume}),language:el('kostyaLanguage').value,...data,teacher:selected}),signal});
+  const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,...(privateAI?{aiLesson:aiLessonProof}:{invite:roomInvite,resume:roomResume}),language:el('kostyaLanguage').value,...data,teacher:selected,...(activeArtist&&['kostyaJoin','kostyaReply'].includes(action)?{artistRole:rolePayload()}: {})}),signal});
   if(!response.ok){let d={};try{d=await response.json()}catch{}throw Error(d.error||'HTTP '+response.status);}
   return binary?{bytes:await response.arrayBuffer(),voice:response.headers.get('X-Webilang-Voice')}:response.json();
  }
  async function inviteBot(){
   if(!host()||phase!=='idle')return;
+  activeArtist=privateAI?null:chosenArtistRole();if(!privateAI&&el('wlArtistSelect').value&&!activeArtist)return;
   const g=++generation;phase='connecting';sync();status('Inviting Chaz…');
   let client=null;
   try{
@@ -94,7 +108,7 @@
    await client.self.enableAudio(track);
    if(g!==generation){await client.leave();return;}
    if(client.self.audioTrack?.readyState!=='live'||!client.self.audioEnabled)throw Error('The AI audio track could not be published.');
-   phase='ready';history=[];greeted=false;greetingPending=false;warmupRemaining=0;warmupTotal=0;lastMemoryUtterance='';el('chazLessonTopic').value=window.classroomMaterials?.currentTopic?.()||topic;renderChazRules();void loadMemoryStatus();status(botJoined()?'Chaz joined. Ask him when you are ready.':'Chaz is waiting for admission.');sync();
+   phase='ready';history=[];greeted=!!activeArtist;greetingPending=false;warmupRemaining=0;warmupTotal=0;lastMemoryUtterance='';el('chazLessonTopic').value=window.classroomMaterials?.currentTopic?.()||topic;renderChazRules();void loadMemoryStatus();status(botJoined()?'Chaz joined. Ask him when you are ready.':'Chaz is waiting for admission.');sync();
    // Video is optional: never interrupt the working voice connection if WebGL or the model fails.
    void attachAvatar(client,g);
   }catch(e){if(g===generation){await remove();status('Could not invite Chaz: '+String(e.message||e));}else if(client)try{await client.leave()}catch{}}
@@ -102,9 +116,8 @@
  async function attachAvatar(client,g){
   let candidate=null;
   try{
-   const {createChazVideo}=await import('/webilang-global/webilang-classroom-chaz-video.js?v=4');
-   if(g!==generation||bot!==client)return;
-   candidate=await createChazVideo(()=>phase==='speaking',selected);
+   if(activeArtist){const role=activeArtist;const {createArtistVideo}=await import('/webilang-global/webilang-classroom-artist-video.js?v=1');const portrait=await getArtistPortrait(role);if(g!==generation||bot!==client)return;candidate=await createArtistVideo(()=>phase==='speaking',{...role,portrait});}
+   else{const {createChazVideo}=await import('/webilang-global/webilang-classroom-chaz-video.js?v=4');if(g!==generation||bot!==client)return;candidate=await createChazVideo(()=>phase==='speaking',selected);}
    if(g!==generation||bot!==client){candidate.dispose();return;}
    await client.self.enableVideo(candidate.track);
    if(g!==generation||bot!==client){candidate.dispose();return;}
@@ -120,7 +133,7 @@
   const client=bot,c=ctx,d=out,v=avatar;bot=null;ctx=null;out=null;botId='';history=[];avatar=null;avatarNotice='';v?.dispose();
   el('kostyaConsent').checked=false;el('kostyaPrompt').value='';el('kostyaAnswer').textContent='';
   try{await client?.leave()}catch{}for(const t of d?.stream.getTracks()||[])t.stop();try{await c?.close()}catch{}
-  phase='idle';privateTurns=[];status('Chaz is not in the classroom.');sync();
+  phase='idle';privateTurns=[];activeArtist=null;el('kostyaRemove').textContent='Remove '+profiles[selected].name;status('Chaz is not in the classroom.');sync();
  }
  // WSOLA time stretching: extend speech by ~9% without lowering vocal pitch.
  function slowSpeech(buffer,rate=.92){
@@ -156,7 +169,7 @@
  }
  async function ask(options={}){
   if(!host()||phase!=='ready'||!botJoined()||clip)return;
-  const opening=options.opening===true,followup=!opening&&greetingPending;
+  const opening=options.opening===true&&!activeArtist,followup=!opening&&!activeArtist&&greetingPending;
   const message=opening?'':el('kostyaPrompt').value.trim();if(!opening&&!message){status('Type a question or capture a short clip first.');return;}
   const studentPresenting=!!window.classroomMobileShare?.nativeHost?.();
   const materialNow=opening?{}:(window.classroomMaterials?.aiContext?.()||{});
@@ -166,14 +179,14 @@
   const studentQuestion=(studentPresenting||visualNow.screenSource==='student-live-module')&&/\b(?:student|learner|their work|his work|her work|what (?:is|are) (?:he|she|they) doing|what (?:did|has|have) (?:he|she|they|the student)|what (?:is|are) (?:on|in)|answer|exercise|click|typ(?:e|ed|ing)|scroll(?:ing)?|draw(?:ing|n)?|show(?:ing)?|doing)\b|ученик|учениц|студент|что (?:он|она) (?:делает|написал|нарисовал)/i.test(message);
   const materialRequest=drawingQuestion||studentQuestion||window.WebilangMaterialTurn.materialQuestion(message,!!(contextNow.materialConsent||visualNow.screenConsent));
   const route=window.WebilangMaterialTurn.route(message,{...contextNow,...visualNow},followup,warmupRemaining,drawingQuestion||studentQuestion||options.skipWarmup===true||explicitTopicTransition(message));
-  const warmupTurn=route.remaining,socialOnly=route.socialOnly;
+  const warmupTurn=activeArtist?0:route.remaining,socialOnly=!activeArtist&&route.socialOnly;
   const g=generation,language=el('kostyaLanguage').value,turn=++turnToken;autoTurnEpoch=options.auto?voiceEpoch:null;clearQuestion();phase='thinking';sync();status('Chaz is thinking…');controller=new AbortController();
   try{
    await ctx.resume();
    if(lessonActive&&!opening&&(!followup||warmupTurn===0))rememberTopic(message);
    const imageForReply=!opening&&!socialOnly?screenContext():{};
    const imageKey=studentScreenKey;
-   const r=opening?{reply:openingLine(language,peers().length>0,privateAI?[{name:el('name').value.trim().slice(0,42)}]:combinedMemory())}:await request('kostyaReply',{message,topic,privatePlan:privateAI?aiConfig?.plan:null,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:Number(el('chazLessonMinutes').value),approvedRules:privateAI?[]:readApproved(),chazRules:privateAI?[]:readChazRules(),teachingRules:privateAI?[]:(window.classroomTeachAI?.context(selected)||[]),gestureAnswer:options.gestureAnswer||null,greetingFollowup:route.warmup,warmupRemaining:warmupTurn,warmupTotal,participantMemory:combinedMemory(),memoryConsent:combinedMemory().length>0,...contextNow,materialQuestion:materialRequest||options.materialQuestion===true,allowMaterials:!socialOnly&&!studentPresenting&&visualNow.screenSource!=='student-live-module'&&contextNow.allowMaterials===true,...imageForReply,...(studentPresenting?{studentVisionState:imageForReply.screenImage?'ready':!studentScreen()?.allowed?'student-permission':!el('chazScreenConsent').checked?'teacher-permission':'waiting-frame'}:{})},false,controller.signal);
+   const r=opening?{reply:openingLine(language,peers().length>0,privateAI?[{name:el('name').value.trim().slice(0,42)}]:combinedMemory())}:await request('kostyaReply',{message,topic,privatePlan:privateAI?aiConfig?.plan:null,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:Number(el('chazLessonMinutes').value),approvedRules:privateAI?[]:readApproved(),chazRules:privateAI?[]:readChazRules(),teachingRules:privateAI?[]:(window.classroomTeachAI?.context(selected)||[]),gestureAnswer:options.gestureAnswer||null,greetingFollowup:route.warmup,warmupRemaining:warmupTurn,warmupTotal,participantMemory:combinedMemory(),memoryConsent:combinedMemory().length>0,...contextNow,materialQuestion:!!activeArtist||materialRequest||options.materialQuestion===true,allowMaterials:!activeArtist&&!socialOnly&&!studentPresenting&&visualNow.screenSource!=='student-live-module'&&contextNow.allowMaterials===true,...imageForReply,...(studentPresenting?{studentVisionState:imageForReply.screenImage?'ready':!studentScreen()?.allowed?'student-permission':!el('chazScreenConsent').checked?'teacher-permission':'waiting-frame'}:{})},false,controller.signal);
    if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
    if(!opening&&r.studentImageRead===true&&imageKey&&imageKey===studentScreenKey){visualReceipt={key:imageKey,at:Date.now()};syncScreen();}
    if(!opening&&r.materialRead===true&&el('wlMaterialConsent').checked)window.classroomMaterials?.markRead?.(r.materialSection,r);
@@ -228,7 +241,7 @@
      if(x.g!==generation||(auto&&(!voiceOn||epoch!==voiceEpoch)))return;
      if(!r.text)throw Error('No clear speech detected.');
      lastMemoryUtterance=r.text;el('kostyaPrompt').value=r.text;status(auto?'Chaz heard: '+r.text:'Clip ready. Review it and send to Chaz.');
-     if(auto){phase='ready';controller=null;const role=el('chazTeachingMode').value;const invited=greetingPending||lessonActive||(peers().length===0&&role!=='assistant')||(awaitingSpeech&&Date.now()-questionAt<35000)||({chaz:/\b(?:chaz|ch as|chas|chass|chazz)\b|чаз/iu,kostya:/\b(?:kostya|kostia|kostja)\b|костя/iu,nova:/\bnova\b|нова/iu}[selected]).test(r.text);clearQuestion();if(invited){await ask({auto:true});}else{history.push({role:'user',content:'Classroom context (not a request): '+r.text});history=history.slice(-20);status('Chaz is listening. Say his name to invite a response.');}}
+     if(auto){phase='ready';controller=null;const role=el('chazTeachingMode').value;const invited=(activeArtist&&activeArtist.name.toLocaleLowerCase().split(/\s+/).some(part=>part.length>=4&&r.text.toLocaleLowerCase().includes(part)))||greetingPending||lessonActive||(peers().length===0&&role!=='assistant')||(awaitingSpeech&&Date.now()-questionAt<35000)||({chaz:/\b(?:chaz|ch as|chas|chass|chazz)\b|чаз/iu,kostya:/\b(?:kostya|kostia|kostja)\b|костя/iu,nova:/\bnova\b|нова/iu}[selected]).test(r.text);clearQuestion();if(invited){await ask({auto:true});}else{history.push({role:'user',content:'Classroom context (not a request): '+r.text});history=history.slice(-20);status('Chaz is listening. Say his name to invite a response.');}}
     }catch(e){if(x.g===generation)status(String(e.message||e));}
     finally{if(x.g===generation){if(phase==='transcribing'){phase='ready';controller=null;}sync();if(auto&&phase==='ready')scheduleVoice(50);}}
    };
