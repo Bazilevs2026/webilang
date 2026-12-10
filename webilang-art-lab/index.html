@@ -198,7 +198,15 @@ function updateRouletteArtwork(){
  if(!art)return;
  const image=document.getElementById('rouletteArtworkImage');
  image.alt=art.alt;image.style.display=art.src?'block':'none';image.onerror=null;image.onload=null;
- image.removeAttribute('src');if(art.src){image.src=art.src;image.onerror=()=>{image.style.display='none';fig.classList.add('roulette-artwork-fallback');};image.onload=()=>fig.classList.remove('roulette-artwork-fallback');}
+ image.removeAttribute('src');if(art.src){
+  const sources=["https://walker-col.imgix.net/wac_7141.tif?dpr=1.5&fit=max&fm=jpg&h=1050&w=1440","https://hips.hearstapps.com/hmg-prod/images/tcx060124wgopnikessay-002-664e0b51e361b.jpg?resize=980%3A%2A","https://admin.hungermag.com/app/uploads/2019/02/Dorothea-Tanning-Eine-Kleine-Nachtmusik-1943.jpg","https://im2.kommersant.ru/Issues.photo/OGONIOK/2016/035/KOG_116674_00002_2_t214_224252.jpg","https://cdn.sanity.io/images/2weebpkl/production/5f058ab723d0152379f3ba0e79c0c0eb91f4ef5d-2500x1407.jpg?w=1200","https://cdn.prod.website-files.com/689dc29455dbd16c46eb50be/6a2a3335a11016d5d68d24a7_6a2a331516e60b1a80842375_photo.webp","https://uploads0.wikiart.org/images/joan-miro/not_detected_227966.jpg!Large.jpg","https://news.artnet.com/app/news-upload/2026/04/lichtenstein-1964-nurse-christies-2048x1651.jpg"];
+  const id=sources.indexOf(art.src),embedded=window.parent!==window;
+  const source=embedded&&id>=0?'/api/artlab-roulette-image?id='+id:art.src;
+  image.loading=embedded?'eager':'lazy';let triedOriginal=source===art.src;
+  image.onerror=()=>{if(!triedOriginal){triedOriginal=true;image.src=art.src;return;}image.style.display='none';fig.classList.add('roulette-artwork-fallback');};
+  image.onload=()=>{image.style.display='block';fig.classList.remove('roulette-artwork-fallback');};
+  image.src=source;
+ }
  document.getElementById('rouletteArtworkTitle').textContent=art.title;
  document.getElementById('rouletteArtworkCaption').textContent=art.caption;
  document.getElementById('rouletteArtworkCredit').href=art.url;
