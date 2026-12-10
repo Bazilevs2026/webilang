@@ -60,7 +60,7 @@
   el('msChoices').classList.toggle('hidden',!ok);
   el('msRequest').classList.toggle('hidden',ok);el('msRequest').textContent=pending?'Waiting for teacher…':'Request sharing';
   el('msRequest').disabled=pending||busy||!joined();el('msFileBox').classList.toggle('hidden',!file);el('msModuleBox').classList.toggle('hidden',file);
-  for(const id of ['msType','msFile','msModule','msSend'])el(id).disabled=!ok||busy;syncLive();
+  for(const id of ['msType','msFile','msModule','msSend','msPresentTeacherOnly'])el(id).disabled=!ok||busy;el('msSend').textContent=file?'Share':'Present with AI';el('msPresentTeacherOnly').classList.toggle('hidden',file);el('msPresentNotice').classList.toggle('hidden',file);syncLive();
  }
  function button(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b;}
  function renderHost(){
@@ -130,11 +130,11 @@
     if(p.action==='upload'){
      await send({action:'present',...f,seq:++hostSeq});if(g===gen&&grant(p.id,sender)){showFile(f);await send({action:'ack',id:p.id,target:sender,ok:true,requestSeq:p.seq});}
     }else if(p.action==='module'){
-     const ok=await window.classroomMaterials?.openRequested(p.module);if(g===gen&&grant(p.id,sender)){if(ok){if(nativeId&&nativeId!==p.id)await takeBackNative();r.liveModule=p.module;r.vision=false;r.wasLive=false;r.nativeEpoch=p.seq;nativeId=p.id;}await send({action:'ack',id:p.id,target:sender,ok:!!ok,requestSeq:p.seq,module:ok?p.module:''});}
+     const ok=await window.classroomMaterials?.openRequested(p.module);if(g===gen&&grant(p.id,sender)){if(ok){if(nativeId&&nativeId!==p.id)await takeBackNative();r.liveModule=p.module;r.vision=p.aiVision===true;r.wasLive=false;r.nativeEpoch=p.seq;nativeId=p.id;}await send({action:'ack',id:p.id,target:sender,ok:!!ok,requestSeq:p.seq,module:ok?p.module:'',aiVision:!!(ok&&r.vision)});}
     }else if(presented?.sender===sender)await relayStop(g);
    });
   }else if(p.action==='ack'&&m.type==='text'&&guest&&teacher(sender)&&identityMatches(api.self,p.target)&&local?.id===p.id&&p.requestSeq===local.awaiting){
-   local.awaiting=0;note(p.ok?'Shared with the class.':'Could not present. Try again.');if(p.ok&&p.module&&p.module===local.pendingModule&&modules.has(p.module)){local.liveModule=p.module;local.nativeEpoch=p.requestSeq;local.vision=false;local.visionPending=false;local.wasLive=false;const follow=el('wlFollowTeacher');follow.checked=false;follow.dispatchEvent(new Event('change'));note('You are presenting your module. Enable AI access if you want the tutor to see your work.');form();window.classroomLayout?.openPanel('');}else if(p.ok)window.classroomLayout?.openPanel('');local.pendingModule=null;
+   local.awaiting=0;note(p.ok?'Shared with the class.':'Could not present. Try again.');if(p.ok&&p.module&&p.module===local.pendingModule&&modules.has(p.module)){local.liveModule=p.module;local.nativeEpoch=p.requestSeq;local.vision=local.pendingVision===true&&p.aiVision===true;local.visionPending=false;local.wasLive=false;const follow=el('wlFollowTeacher');follow.checked=false;follow.dispatchEvent(new Event('change'));note(local.vision?'Presenting with AI access.':'Presenting to the teacher only.');form();window.classroomLayout?.openPanel('');}else if(p.ok)window.classroomLayout?.openPanel('');local.pendingModule=null;local.pendingVision=false;
   }else if(p.action==='present'&&m.type==='text'&&guest&&teacher(sender)&&Number.isSafeInteger(p.seq)&&p.seq>lastPresent){
    if(!validLink(p.link)||typeof p.name!=='string'||typeof p.image!=='boolean'||(!peer(p.sender)&&!identityMatches(api.self,p.sender)))return true;
    lastPresent=p.seq;showFile({name:cleanName(p.name),link:p.link,image:p.image,sender:p.sender});window.classroomLayout?.openPanel('');
@@ -150,15 +150,15 @@
   catch{if(g===gen){local=null;note('Could not send request. Try again.');}}
   finally{if(g===gen){busy=false;form();}}
  }
- async function share(){
+ async function share(withAI=false){
   if(!guest||busy||!approved())return;const kind=el('msType').value,mod=el('msModule').value,f=el('msFile').files?.[0],id=local.id;
   if(kind==='file'&&!allowedFile(f)){note('Choose a supported file up to 10 MB.');return;}
   if(kind==='module'&&!modules.has(mod))return;
   if(kind==='file'&&typeof chatConnection?.sendCustomMessage!=='function'){note('File sharing is not supported by this meeting.');return;}
-  if(api?.self?.screenShareEnabled===true){note('Stop your current live view before sharing another material.');return;}clearLocalLive();if(kind==='module')local.pendingModule=mod;
+  if(api?.self?.screenShareEnabled===true){note('Stop your current live view before sharing another material.');return;}clearLocalLive();if(kind==='module'){local.pendingModule=mod;local.pendingVision=withAI===true;}
   busy=true;const g=gen,seq=++guestSeq;local.awaiting=seq;form();note(kind==='file'?'Uploading…':'Opening module…');
   try{
-   if(kind==='module')await send({action:'module',id,module:mod,seq});
+   if(kind==='module')await send({action:'module',id,module:mod,seq,aiVision:withAI===true});
    else await chatConnection.sendCustomMessage({type:'custom',message:P+JSON.stringify({action:'upload',id,seq,name:cleanName(f.name)}),...(imageFile(f)?{images:[f]}:{files:[f]})});
    if(g===gen&&local?.id===id){if(kind==='file')el('msFile').value='';if(local.awaiting===seq)note('Sent. Opening for the class…');}
   }catch{if(g===gen&&local?.id===id){local.awaiting=0;note('Sharing failed. Check classroom permissions and try again.');}}
@@ -192,6 +192,8 @@
  live.append(heading,hint,openTab,consent,start,end);el('msChoices').append(live);
  for(const [id,title] of modules)el('msModule').append(new Option(title,id));
  el('msType').value='module';
- el('msSend').textContent='Present';el('msType').onchange=form;el('msRequest').onclick=()=>void request();el('msSend').onclick=()=>void share();el('msReview').onclick=open;el('msOpen').onclick=open;el('msClose').onclick=()=>void stop();
+ const teacherOnly=button('Present to teacher only',()=>void share(false));teacherOnly.id='msPresentTeacherOnly';teacherOnly.className='secondary';
+ const notice=document.createElement('p');notice.id='msPresentNotice';notice.className='muted';notice.textContent='Present with AI allows the tutor to receive one image of your shared module or optional live view per reply, sent to OpenAI. You can turn access off in Materials at any time.';
+ el('msSend').after(teacherOnly,notice);el('msSend').textContent='Present with AI';el('msType').onchange=form;el('msRequest').onclick=()=>void request();el('msSend').onclick=()=>void share(true);el('msReview').onclick=open;el('msOpen').onclick=open;el('msClose').onclick=()=>void stop();
  window.classroomMobileShare={receive,reset,connected,sync,lessonChanged:hideFile,canShareLive,studentVisionPeer,nativeLocal,nativeHost,nativeVision:value=>void setVision(value),stopNative,takeBackNative};
 })();
