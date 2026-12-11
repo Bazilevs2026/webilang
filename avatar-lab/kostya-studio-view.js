@@ -1,0 +1,29 @@
+// Presentation-only adapter. No model, server, credentials or audio transport is installed.
+export function createStudioView(stage,classic) {
+ if(!stage||!classic)throw Error('Studio stage missing');
+ const video=document.createElement('video');video.playsInline=true;video.autoplay=true;video.muted=true;video.hidden=true;video.className='studio-neural-video';video.setAttribute('aria-label','Realistic tutor video');stage.append(video);
+ let generation=0,stream=null,endedHandlers=[];
+ function detach(){for(const [track,handler] of endedHandlers)track.removeEventListener('ended',handler);endedHandlers=[];video.pause();video.srcObject=null;stream=null;}
+ function useClassic(){++generation;detach();video.hidden=true;classic.style.visibility='';stage.dataset.videoMode='classic';}
+ async function attachStream(next){if(!next||typeof next.getVideoTracks!=='function'||!next.getVideoTracks().some(t=>t.readyState==='live'))throw Error('A live video track is required');useClassic();const ticket=generation;stream=next;video.srcObject=next;const onEnded=()=>{if(ticket===generation&&!next.getVideoTracks().some(t=>t.readyState==='live'))useClassic();};for(const track of next.getVideoTracks()){track.addEventListener('ended',onEnded);endedHandlers.push([track,onEnded]);}
+ try{await video.play();if(ticket!==generation)return false;if(!next.getVideoTracks().some(t=>t.readyState==='live')){useClassic();return false;}video.hidden=false;classic.style.visibility='hidden';stage.dataset.videoMode='video';return true;}catch(error){if(ticket===generation)useClassic();throw error;}}
+ stage.dataset.videoMode='classic';
+ return Object.freeze({attachStream,useClassic,dispose(){useClassic();video.remove();}});
+}
+export function installKostyaStudio({stage,classic,card,start,end,status}) {
+ const view=createStudioView(stage,classic),key='webilang.kostya.studio.background.v1';
+ const bar=document.createElement('div');bar.className='studio-header';
+ bar.innerHTML='<div><small>WEBILANG STUDIO · PILOT</small><strong>Kostya <span>· AI Tutor</span></strong></div><div class="studio-head-actions"><span class="studio-mode">Classic 3D</span><button type="button" class="studio-expand" aria-label="Toggle fullscreen">⛶</button></div>';
+ stage.before(bar);
+ const details=document.createElement('details');details.className='studio-settings';details.innerHTML='<summary>Studio settings</summary><p>Choose your Webilang studio background. The image stays in this browser.</p><label for="studioBackdrop">Background image</label><input id="studioBackdrop" type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="secondary" id="studioReset">Restore default</button><p id="studioBackgroundStatus" role="status"></p><p>Video engine: Classic 3D. A realistic streaming engine is not connected.</p>';card.append(details);
+ const field=details.querySelector('#studioBackdrop'),note=details.querySelector('#studioBackgroundStatus');
+ function setBackground(data){if(!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(data)||data.length>3000000)throw Error('Invalid background image');stage.style.setProperty('--studio-backdrop','url("'+data+'")');stage.classList.add('studio-custom');}
+ try{const saved=localStorage.getItem(key);if(saved)setBackground(saved);}catch(e){note.textContent='Saved background unavailable. Choose it again.';}
+ field.onchange=async()=>{const file=field.files?.[0];if(!file)return;if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>15000000){note.textContent='Choose PNG, JPEG or WebP under 15 MB.';return;}const url=URL.createObjectURL(file);try{const img=new Image();img.src=url;await img.decode();const scale=Math.min(1,1672/img.naturalWidth,1200/img.naturalHeight);const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.naturalWidth*scale));c.height=Math.max(1,Math.round(img.naturalHeight*scale));c.getContext('2d').drawImage(img,0,0,c.width,c.height);const data=c.toDataURL('image/webp',.88);setBackground(data);try{localStorage.setItem(key,data);note.textContent='Studio background saved on this browser.';}catch(e){note.textContent='Background applied for this session; browser storage unavailable.';}}catch(e){note.textContent='Could not open this image. Try JPEG or WebP.';}finally{URL.revokeObjectURL(url);field.value='';}};
+ details.querySelector('#studioReset').onclick=()=>{try{localStorage.removeItem(key)}catch(e){}stage.classList.remove('studio-custom');stage.style.removeProperty('--studio-backdrop');note.textContent='Default background restored.';};
+ bar.querySelector('.studio-expand').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();}else if(document.documentElement.requestFullscreen){await document.documentElement.requestFullscreen();}else{note.textContent='Fullscreen is unavailable in this browser.';details.open=true;}}catch(e){note.textContent='Fullscreen is unavailable here.';details.open=true;}};
+ start.textContent='Start conversation';end.textContent='End conversation';
+ // The operational status remains available, including errors from the existing voice session.
+ status.setAttribute('aria-live','polite');
+ return view;
+}
