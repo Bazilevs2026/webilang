@@ -1,21 +1,28 @@
 // Presentation-only adapter. No model, server, credentials or audio transport is installed.
 export function createStudioView(stage,classic) {
  if(!stage||!classic)throw Error('Studio stage missing');
+ const photo=document.createElement('div');photo.className='studio-photo-layer';photo.setAttribute('role','img');photo.setAttribute('aria-label','Photographic reference of Kostya in the Webilang studio');stage.append(photo);
  const video=document.createElement('video');video.playsInline=true;video.autoplay=true;video.muted=true;video.hidden=true;video.className='studio-neural-video';video.setAttribute('aria-label','Realistic tutor video');stage.append(video);
  let generation=0,stream=null,endedHandlers=[];
  function detach(){for(const [track,handler] of endedHandlers)track.removeEventListener('ended',handler);endedHandlers=[];video.pause();video.srcObject=null;stream=null;}
  function useClassic(){++generation;detach();video.hidden=true;classic.style.visibility='';stage.dataset.videoMode='classic';}
+ function usePhoto(){useClassic();classic.style.visibility='hidden';stage.dataset.videoMode='photo';}
  async function attachStream(next){if(!next||typeof next.getVideoTracks!=='function'||!next.getVideoTracks().some(t=>t.readyState==='live'))throw Error('A live video track is required');useClassic();const ticket=generation;stream=next;video.srcObject=next;const onEnded=()=>{if(ticket===generation&&!next.getVideoTracks().some(t=>t.readyState==='live'))useClassic();};for(const track of next.getVideoTracks()){track.addEventListener('ended',onEnded);endedHandlers.push([track,onEnded]);}
  try{await video.play();if(ticket!==generation)return false;if(!next.getVideoTracks().some(t=>t.readyState==='live')){useClassic();return false;}video.hidden=false;classic.style.visibility='hidden';stage.dataset.videoMode='video';return true;}catch(error){if(ticket===generation)useClassic();throw error;}}
  stage.dataset.videoMode='classic';
- return Object.freeze({attachStream,useClassic,dispose(){useClassic();video.remove();}});
+ return Object.freeze({attachStream,useClassic,usePhoto,dispose(){useClassic();photo.remove();video.remove();}});
 }
 export function installKostyaStudio({stage,classic,card,start,end,status}) {
  const view=createStudioView(stage,classic),key='webilang.kostya.studio.background.v1';
  const bar=document.createElement('div');bar.className='studio-header';
- bar.innerHTML='<div><small>WEBILANG STUDIO · PILOT</small><strong>Kostya <span>· AI Tutor</span></strong></div><div class="studio-head-actions"><span class="studio-mode">Classic 3D</span><button type="button" class="studio-expand" aria-label="Toggle fullscreen">⛶</button></div>';
+ bar.innerHTML='<div><small>WEBILANG STUDIO · PILOT</small><strong>Kostya <span>· AI Tutor</span></strong></div><div class="studio-head-actions"><span class="studio-mode">Photo preview · voice only</span><button type="button" class="studio-switch" aria-pressed="false">Classic 3D</button><button type="button" class="studio-expand" aria-label="Toggle fullscreen">⛶</button></div>';
  stage.before(bar);
- const details=document.createElement('details');details.className='studio-settings';details.innerHTML='<summary>Studio settings · Change background</summary><p>Choose the original Webilang studio image to replace the temporary living-room background. The image stays in this browser.</p><label for="studioBackdrop">Background image</label><input id="studioBackdrop" type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="secondary" id="studioReset">Restore default</button><p id="studioBackgroundStatus" role="status"></p><p>Video engine: Classic 3D. A realistic streaming engine is not connected.</p>';card.append(details);
+ const mode=bar.querySelector('.studio-mode'),toggle=bar.querySelector('.studio-switch');
+ const showPhoto=()=>{view.usePhoto();mode.textContent='Photo preview · voice only';toggle.textContent='Classic 3D';toggle.setAttribute('aria-pressed','false');};
+ const showClassic=()=>{view.useClassic();mode.textContent='Classic 3D';toggle.textContent='Photo preview';toggle.setAttribute('aria-pressed','true');};
+ toggle.onclick=()=>{if(stage.dataset.videoMode==='classic')showPhoto();else showClassic();};
+ showPhoto();
+ const details=document.createElement('details');details.className='studio-settings';details.innerHTML='<summary>Studio settings · Change background</summary><p>The photographic preview already uses the approved Webilang studio. This optional background picker affects Classic 3D only. Selected images stay in this browser.</p><label for="studioBackdrop">Background image</label><input id="studioBackdrop" type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="secondary" id="studioReset">Restore default</button><p id="studioBackgroundStatus" role="status"></p><p>Photographic preview: still image with the existing voice conversation. Live facial animation is not connected. Classic 3D remains available.</p>';card.append(details);
  const field=details.querySelector('#studioBackdrop'),note=details.querySelector('#studioBackgroundStatus');
  function setBackground(data){if(!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(data)||data.length>3000000)throw Error('Invalid background image');stage.style.setProperty('--studio-backdrop','url("'+data+'")');stage.classList.add('studio-custom');}
  try{const saved=localStorage.getItem(key);if(saved)setBackground(saved);}catch(e){note.textContent='Saved background unavailable. Choose it again.';}
