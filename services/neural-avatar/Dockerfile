@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -r
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY server.py .
+COPY server.py flashhead_backend.py ./
 RUN useradd --system --uid 10001 avatar
 USER avatar
 EXPOSE 8000
