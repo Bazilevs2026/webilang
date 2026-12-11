@@ -1,5 +1,5 @@
 """Private short-clip animation benchmark. Not a real-time streaming service.
-Mock mode uses a diagnostic video only. AURA requires separate permitted installation.
+Diagnostic mode uses a waveform video only. Neural backends require separate installations.
 """
 import asyncio
 import hmac
@@ -15,12 +15,13 @@ import wave
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
+from flashhead_backend import flashhead_config, flashhead_ready, flashhead_command
 
 MODE = os.environ.get("AVATAR_BACKEND", "diagnostic")
 TOKEN = os.environ.get("AVATAR_BENCHMARK_TOKEN", "")
 MAX_SECONDS = 15
 MAX_BYTES = 6 * 1024 * 1024
-TARGET_RATE = 24000
+TARGET_RATE = 16000 if MODE == "flashhead-pro" else 24000
 app = FastAPI(title="Private Webilang animation benchmark", docs_url=None,
               redoc_url=None, openapi_url=None)
 lock = asyncio.Lock()
@@ -59,6 +60,8 @@ def backend_ready():
         return False
     if MODE == "diagnostic":
         return True
+    if MODE == "flashhead-pro":
+        return flashhead_ready()
     if MODE != "aura":
         return False
     # Operator must confirm the specific use is permitted, not merely unpaid.
@@ -68,9 +71,9 @@ def backend_ready():
             and bool(shutil.which("uv")) and bool(shutil.which("nvidia-smi")))
 
 
-async def run_process(args, timeout, cwd=None):
+async def run_process(args, timeout, cwd=None, env=None):
     process = await asyncio.create_subprocess_exec(
-        *args, cwd=cwd, stdout=asyncio.subprocess.DEVNULL,
+        *args, cwd=cwd, env=env, stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL, start_new_session=True)
     try:
         await asyncio.wait_for(process.wait(), timeout)
@@ -95,13 +98,18 @@ async def render(wav, target, folder):
             "-map", "[v]", "-map", "0:a", "-c:v", "libx264",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
             "-movflags", "+faststart", str(target)], 90)
-    else:
-        raw = folder / "aura-output.mp4"
-        await run_process([
-            "uv", "run", "--offline", "generate.py", "--model", "aura-1.3b",
-            "--image", str(Path(os.environ["AVATAR_PORTRAIT"]).resolve()),
-            "--audio", str(wav), "--output", str(raw), "--compile"],
-            900, cwd=os.environ["AVATAR_AURA_DIR"])
+    elif MODE in ("aura", "flashhead-pro"):
+        raw = folder / (MODE + "-output.mp4")
+        if MODE == "flashhead-pro":
+            config = flashhead_config()
+            args, env = flashhead_command(config, wav, raw)
+            await run_process(args, 900, cwd=config["root"], env=env)
+        else:
+            await run_process([
+                "uv", "run", "--offline", "generate.py", "--model", "aura-1.3b",
+                "--image", str(Path(os.environ["AVATAR_PORTRAIT"]).resolve()),
+                "--audio", str(wav), "--output", str(raw), "--compile"],
+                900, cwd=os.environ["AVATAR_AURA_DIR"])
         # Preserve the input speech; do not rely on the renderer's audio mux.
         await run_process([
             "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(raw), "-i", str(wav),
@@ -109,12 +117,16 @@ async def render(wav, target, folder):
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
             "-movflags", "+faststart", str(target)], 90)
 
+    else:
+        raise RuntimeError("Unknown animation backend")
+
 
 @app.get("/health")
 async def health(request: Request):
     require_token(request)
     return {"backend": MODE, "ready": backend_ready(), "busy": lock.locked(),
-            "streaming": False, "facial_animation": MODE == "aura",
+            "streaming": False, "facial_animation": MODE in ("aura", "flashhead-pro"),
+            "quality_mode": ("accelerated" if os.environ.get("AVATAR_FLASHHEAD_ACCEL") == "1" else "full") if MODE == "flashhead-pro" else None,
             "model_loaded": False, "sample_rate": TARGET_RATE,
             "max_seconds": MAX_SECONDS}
 
@@ -155,13 +167,14 @@ async def benchmark(request: Request):
                 filename="kostya-benchmark.mp4",
                 headers={"Cache-Control": "no-store", "X-Avatar-Backend": MODE,
                          "X-Render-Seconds": f"{time.monotonic()-started:.3f}",
+                         "X-Quality-Mode": ("accelerated" if os.environ.get("AVATAR_FLASHHEAD_ACCEL") == "1" else "full") if MODE == "flashhead-pro" else MODE,
                          "X-Input-Rate": str(rate), "X-Input-Seconds": f"{seconds:.3f}"},
                 background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True))
             handed_off = True
             return response
         except asyncio.TimeoutError:
             raise HTTPException(504, "Benchmark timed out")
-        except (RuntimeError, OSError):
+        except (RuntimeError, OSError, ValueError):
             raise HTTPException(502, "Benchmark failed; check the worker configuration")
         finally:
             if not handed_off:
