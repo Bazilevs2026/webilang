@@ -912,7 +912,7 @@ changeAvatar();
 // Opt-in pilot; existing module embeddings and teacher behavior remain unchanged.
 if(teacherMode&&interviewScenario==='kostya_teacher'&&interviewParams.get('studio')==='1'){
  document.body.classList.add('kostya-studio');
- import('./kostya-studio-view.js?v=4').then(({installKostyaStudio})=>{wlStudio=installKostyaStudio({stage:roleStage,classic:host,card:document.getElementById('realtimeCard'),start:rtStart,end:rtEnd,status:rtStatus});wlAttachStudioRemote();}).catch(error=>{document.body.classList.remove('kostya-studio');console.warn('Optional studio unavailable:',error);});
+ import('./kostya-studio-view.js?v=5').then(({installKostyaStudio})=>{wlStudio=installKostyaStudio({stage:roleStage,classic:host,card:document.getElementById('realtimeCard'),start:rtStart,end:rtEnd,status:rtStatus});wlAttachStudioRemote();}).catch(error=>{document.body.classList.remove('kostya-studio');console.warn('Optional studio unavailable:',error);});
 }
 
 </script></body></html>
