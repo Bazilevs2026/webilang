@@ -1,6 +1,7 @@
 // Presentation adapter and local remote-audio diagnostics. No neural provider is installed.
 import {AvatarEngine} from './avatar-engine.js?v=1';
-import {AvatarAudioBridge} from './avatar-audio-bridge.js?v=2';
+import {AvatarAudioBridge} from './avatar-audio-bridge.js?v=3';
+import {installBenchmarkSample} from './avatar-benchmark-sample.js?v=1';
 export function createStudioView(stage,classic) {
  if(!stage||!classic)throw Error('Studio stage missing');
  const photo=document.createElement('div');photo.className='studio-photo-layer';photo.setAttribute('role','img');photo.setAttribute('aria-label','Photographic reference of Kostya in the Webilang studio');stage.append(photo);
@@ -20,14 +21,16 @@ export function installKostyaStudio({stage,classic,card,start,end,status}) {
  bar.innerHTML='<div><small>WEBILANG STUDIO · PILOT</small><strong>Kostya <span>· AI Tutor</span></strong></div><div class="studio-head-actions"><span class="studio-mode">Photo preview · voice only</span><button type="button" class="studio-switch" aria-pressed="false">Classic 3D</button><button type="button" class="studio-expand" aria-label="Toggle fullscreen">⛶</button></div>';
  stage.before(bar);
  const mode=bar.querySelector('.studio-mode'),toggle=bar.querySelector('.studio-switch');
- const bridge=new AvatarAudioBridge({onStatus:s=>updateDiagnostics(s)});
+ let benchmarkSample=null;
+ const bridge=new AvatarAudioBridge({onStatus:s=>updateDiagnostics(s),onFrame:f=>benchmarkSample?.push(f)});
  const engine=new AvatarEngine({view,bridge,onStatus:({mode:state,detail})=>{mode.textContent=state==='classic'?'Classic 3D':state==='live'?'Live video':state==='connecting'?'Connecting video…':'Photo preview · voice only';mode.title=detail||'';toggle.textContent=state==='classic'?'Photo preview':'Classic 3D';toggle.setAttribute('aria-pressed',String(state==='classic'));}});
  toggle.onclick=()=>{if(engine.mode==='classic')engine.showPhoto();else engine.showClassic();};
  engine.showPhoto();
  const details=document.createElement('details');details.className='studio-settings';details.innerHTML='<summary>Studio settings · Change background</summary><p>The photographic preview already uses the approved Webilang studio. This optional background picker affects Classic 3D only. Selected images stay in this browser.</p><label for="studioBackdrop">Background image</label><input id="studioBackdrop" type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="secondary" id="studioReset">Restore default</button><p id="studioBackgroundStatus" role="status"></p><p>Photographic preview: still image with the existing voice conversation. Live facial animation is not connected. Classic 3D remains available.</p>';card.append(details);
  const field=details.querySelector('#studioBackdrop'),note=details.querySelector('#studioBackgroundStatus');
  const diagnostic=document.createElement('p');diagnostic.setAttribute('role','status');details.append(diagnostic);
- function updateDiagnostics(s){diagnostic.textContent='Local Qwen audio bridge: '+s.state+' · '+s.frames+' PCM frames · '+(s.sampleRate?s.sampleRate+' Hz':'waiting for sample rate')+' · '+(s.samples&&s.sampleRate?(s.samples/s.sampleRate).toFixed(1)+' s captured':'no audio yet')+' · '+Math.round(s.peak*100)+'% current peak · '+(s.sessionPeak*100).toFixed(1)+'% session peak · '+s.signalFrames+' non-silent frames ('+s.signalSeconds.toFixed(2)+' s). '+(s.signalFrames>0?'Remote audio signal detected. ':'Waiting for non-silent audio. ')+(s.sinkConnected?'External sink connected.':'No audio transmitted by this bridge.');}
+ function updateDiagnostics(s){benchmarkSample?.setActive(s.state==='capturing');diagnostic.textContent='Local Qwen audio bridge: '+s.state+' · '+s.frames+' PCM frames · '+(s.sampleRate?s.sampleRate+' Hz':'waiting for sample rate')+' · '+(s.samples&&s.sampleRate?(s.samples/s.sampleRate).toFixed(1)+' s captured':'no audio yet')+' · '+Math.round(s.peak*100)+'% current peak · '+(s.sessionPeak*100).toFixed(1)+'% session peak · '+s.signalFrames+' non-silent frames ('+s.signalSeconds.toFixed(2)+' s). '+(s.signalFrames>0?'Remote audio signal detected. ':'Waiting for non-silent audio. ')+(s.sinkConnected?'External sink connected.':'No audio transmitted by this bridge.');}
+ benchmarkSample=installBenchmarkSample(details);
  updateDiagnostics(bridge.snapshot());
  let hearing=false;
  function observeEvent(event){if(event?.type==='input_audio_buffer.speech_started'&&!hearing){hearing=true;engine.interrupt('learner-speech');}else if(event?.type==='input_audio_buffer.speech_stopped'||event?.type==='response.created')hearing=false;else if(event?.type==='response.cancelled'||event?.type==='response.canceled')engine.interrupt('response-cancelled');}
@@ -40,5 +43,5 @@ export function installKostyaStudio({stage,classic,card,start,end,status}) {
  if(status.textContent.includes('Select Nova or Chaz'))status.textContent='Ready. Start a conversation with Kostya.';
  // The operational status remains available, including errors from the existing voice session.
  status.setAttribute('aria-live','polite');
- return Object.freeze({attachRemote:input=>bridge.attachRemote(input),observeEvent,endSession(){hearing=false;engine.endSession();bridge.detach();},connectProvider:provider=>engine.connect(provider),dispose(){engine.dispose();bridge.detach();}});
+ return Object.freeze({attachRemote:input=>bridge.attachRemote(input),observeEvent,endSession(){hearing=false;benchmarkSample?.end();engine.endSession();bridge.detach();},connectProvider:provider=>engine.connect(provider),dispose(){benchmarkSample?.clear();engine.dispose();bridge.detach();}});
 }
