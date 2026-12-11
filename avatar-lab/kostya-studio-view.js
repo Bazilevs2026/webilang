@@ -1,6 +1,6 @@
 // Presentation adapter and local remote-audio diagnostics. No neural provider is installed.
 import {AvatarEngine} from './avatar-engine.js?v=1';
-import {AvatarAudioBridge} from './avatar-audio-bridge.js?v=1';
+import {AvatarAudioBridge} from './avatar-audio-bridge.js?v=2';
 export function createStudioView(stage,classic) {
  if(!stage||!classic)throw Error('Studio stage missing');
  const photo=document.createElement('div');photo.className='studio-photo-layer';photo.setAttribute('role','img');photo.setAttribute('aria-label','Photographic reference of Kostya in the Webilang studio');stage.append(photo);
@@ -27,7 +27,7 @@ export function installKostyaStudio({stage,classic,card,start,end,status}) {
  const details=document.createElement('details');details.className='studio-settings';details.innerHTML='<summary>Studio settings · Change background</summary><p>The photographic preview already uses the approved Webilang studio. This optional background picker affects Classic 3D only. Selected images stay in this browser.</p><label for="studioBackdrop">Background image</label><input id="studioBackdrop" type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="secondary" id="studioReset">Restore default</button><p id="studioBackgroundStatus" role="status"></p><p>Photographic preview: still image with the existing voice conversation. Live facial animation is not connected. Classic 3D remains available.</p>';card.append(details);
  const field=details.querySelector('#studioBackdrop'),note=details.querySelector('#studioBackgroundStatus');
  const diagnostic=document.createElement('p');diagnostic.setAttribute('role','status');details.append(diagnostic);
- function updateDiagnostics(s){diagnostic.textContent='Local Qwen audio bridge: '+s.state+' · '+s.frames+' PCM frames · '+(s.sampleRate?s.sampleRate+' Hz':'waiting for sample rate')+' · '+(s.samples&&s.sampleRate?(s.samples/s.sampleRate).toFixed(1)+' s captured':'no audio yet')+' · '+Math.round(s.peak*100)+'% peak. '+(s.sinkConnected?'External sink connected.':'No audio transmitted by this bridge.');}
+ function updateDiagnostics(s){diagnostic.textContent='Local Qwen audio bridge: '+s.state+' · '+s.frames+' PCM frames · '+(s.sampleRate?s.sampleRate+' Hz':'waiting for sample rate')+' · '+(s.samples&&s.sampleRate?(s.samples/s.sampleRate).toFixed(1)+' s captured':'no audio yet')+' · '+Math.round(s.peak*100)+'% current peak · '+(s.sessionPeak*100).toFixed(1)+'% session peak · '+s.signalFrames+' non-silent frames ('+s.signalSeconds.toFixed(2)+' s). '+(s.signalFrames>0?'Remote audio signal detected. ':'Waiting for non-silent audio. ')+(s.sinkConnected?'External sink connected.':'No audio transmitted by this bridge.');}
  updateDiagnostics(bridge.snapshot());
  let hearing=false;
  function observeEvent(event){if(event?.type==='input_audio_buffer.speech_started'&&!hearing){hearing=true;engine.interrupt('learner-speech');}else if(event?.type==='input_audio_buffer.speech_stopped'||event?.type==='response.created')hearing=false;else if(event?.type==='response.cancelled'||event?.type==='response.canceled')engine.interrupt('response-cancelled');}
