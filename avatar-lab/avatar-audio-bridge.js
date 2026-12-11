@@ -9,7 +9,7 @@ export class AvatarAudioBridge {
  // Sink is explicitly installed by a future authorized transport. It must handle
  // epoch/sequence discontinuities and cancellation; no URLs or credentials here.
  setSink(sink){if(sink!==null&&typeof sink?.sendAudio!=='function')throw Error('Invalid audio sink');if(this.sink!==sink){this.interrupt('sink-change');this.sink=sink;this.report(true);}}
- interrupt(reason='interrupted'){this.epoch++;this.sequence=0;this.pending.clear();try{this.sink?.interrupt?.({epoch:this.epoch,reason});}catch(_){}this.nodes?.tap.port.postMessage({type:'reset',epoch:this.epoch});this.report(true);}
+ interrupt(reason='interrupted'){this.epoch++;this.sequence=0;try{Promise.resolve(this.sink?.interrupt?.({epoch:this.epoch,reason})).catch(()=>{});}catch(_){}this.nodes?.tap.port.postMessage({type:'reset',epoch:this.epoch});this.report(true);}
  consume(message,ticket){
   if(ticket!==this.generation||message?.epoch!==this.epoch||!(message.pcm instanceof Int16Array)||!Number.isInteger(message.sampleRate)||message.sampleRate<8000||message.sampleRate>192000||!Number.isSafeInteger(message.firstSample)||message.firstSample<0)return;
   const pcm=message.pcm;if(!pcm.length||pcm.length>4096)return;
