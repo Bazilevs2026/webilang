@@ -14,7 +14,10 @@ def _resolve(value, base=None):
 def flashhead_config(environ=None):
     env = os.environ if environ is None else environ
     root = _resolve(env.get("AVATAR_FLASHHEAD_DIR"))
-    python = _resolve(env.get("AVATAR_FLASHHEAD_PYTHON"))
+    python_path = env.get("AVATAR_FLASHHEAD_PYTHON")
+    if not python_path:
+        raise ValueError("Missing FlashHead Python path")
+    python = Path(os.path.abspath(os.path.expanduser(python_path)))
     weights = _resolve(env.get("AVATAR_FLASHHEAD_CKPT", "models/SoulX-FlashHead-1_3B"), root)
     wav2vec = _resolve(env.get("AVATAR_FLASHHEAD_WAV2VEC", "models/wav2vec2-base-960h"), root)
     portrait = _resolve(env.get("AVATAR_PORTRAIT"))
@@ -29,7 +32,7 @@ def flashhead_config(environ=None):
             raise ValueError("FlashHead script, Python or portrait missing")
     if not os.access(python, os.X_OK):
         raise ValueError("FlashHead Python is not executable")
-    for path in (weights / "Model_Pro", weights / "VAE_WAN", wav2vec):
+    for path in (weights / "Model_Pro", weights / "VAE_Wan", wav2vec):
         if not path.is_dir() or not any(path.iterdir()):
             raise ValueError("Required Pro model assets missing")
     return {"root":root,"python":python,"weights":weights,"wav2vec":wav2vec,
