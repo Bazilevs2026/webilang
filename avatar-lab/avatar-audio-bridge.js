@@ -1,8 +1,8 @@
 // Qwen remote-output bridge: local-only until a caller explicitly supplies a sink.
 // Native-rate, mono, signed PCM16; sample clock is relative to each epoch.
 export class AvatarAudioBridge {
- constructor({onStatus=()=>{},maxPending=8}={}){
-  this.onStatus=onStatus;this.maxPending=Math.max(1,Math.min(32,maxPending));this.generation=0;this.epoch=0;this.sequence=0;this.frames=0;this.samples=0;this.dropped=0;this.peak=0;this.sessionPeak=0;this.signalFrames=0;this.signalSeconds=0;this.rate=0;this.state='idle';this.sink=null;this.pending=new Set();this.nodes=null;this.lastReport=0;
+ constructor({onStatus=()=>{},onFrame=()=>{},maxPending=8}={}){
+  this.onStatus=onStatus;this.onFrame=onFrame;this.maxPending=Math.max(1,Math.min(32,maxPending));this.generation=0;this.epoch=0;this.sequence=0;this.frames=0;this.samples=0;this.dropped=0;this.peak=0;this.sessionPeak=0;this.signalFrames=0;this.signalSeconds=0;this.rate=0;this.state='idle';this.sink=null;this.pending=new Set();this.nodes=null;this.lastReport=0;
  }
  report(force=false){const now=Date.now();if(!force&&now-this.lastReport<250)return;this.lastReport=now;try{this.onStatus(this.snapshot());}catch(_){}}
  snapshot(){return {state:this.state,epoch:this.epoch,frames:this.frames,samples:this.samples,dropped:this.dropped,sampleRate:this.rate,peak:this.peak,sessionPeak:this.sessionPeak,signalFrames:this.signalFrames,signalSeconds:this.signalSeconds,sinkConnected:!!this.sink};}
@@ -17,6 +17,7 @@ export class AvatarAudioBridge {
   // Count appreciable signal, not speech recognition. Keep evidence across quiet turns.
   let energy=0,peak=0;for(const value of pcm){const amplitude=Math.abs(value)/32768;energy+=amplitude*amplitude;peak=Math.max(peak,amplitude);}this.sessionPeak=Math.max(this.sessionPeak,peak);if(Math.sqrt(energy/pcm.length)>=0.003){this.signalFrames++;this.signalSeconds+=pcm.length/message.sampleRate;}
   const frame={epoch:this.epoch,sequence:this.sequence++,timestampUs:Math.round(message.firstSample*1e6/message.sampleRate),sampleRate:message.sampleRate,channels:1,format:'pcm_s16le',sampleCount:pcm.length,pcm};
+  try{this.onFrame(frame);}catch(_){}
   if(this.sink){if(this.pending.size>=this.maxPending){this.dropped++;}else{const token={};this.pending.add(token);const sink=this.sink;try{Promise.resolve(sink.sendAudio(frame)).catch(()=>{if(ticket===this.generation&&frame.epoch===this.epoch)this.dropped++;}).finally(()=>this.pending.delete(token));}catch(_){this.pending.delete(token);this.dropped++;}}}
   this.report();
  }
