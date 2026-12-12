@@ -840,7 +840,7 @@ function updateShare(){const self=api?.self;const joined=self?.roomState==='join
 // Keep the same meeting/session on app switches; restore only previously enabled media.
 let stable={};
 function stabilityStart(){stable={active:!privateAI,ready:false,hidden:document.hidden,want:{audio:true,video:!privateAI},restoreUntil:0,restoreAfter:0,lostAt:0,joins:0,lastJoin:0,running:false,attempt:{audio:0,video:0},badSince:{audio:0,video:0}};}
-function stabilityStop(){stable={};}
+function stabilityStop(){if(stable.running)mediaBusy=false;stable={};}
 function stabilitySnapshot(){const self=api?.self;if(stable.active&&self?.roomState==='joined'&&!mediaBusy&&!shareStarting&&Date.now()>stable.restoreUntil){stable.want.audio=self.audioEnabled===true;stable.want.video=self.videoEnabled===true;}}
 function stabilityResume(){if(!stable.active||!api||document.hidden)return;const now=Date.now();stable.hidden=false;stable.restoreUntil=now+25000;stable.restoreAfter=now+1800;stable.badSince={audio:0,video:0};subscriptionAttempts.clear();lastShareSync=0;try{for(const t of tiles.values()){t.lastPlay=0;if(t.video.srcObject)void t.video.play().catch(()=>{});}if(element){const audio=findMeetingAudio(element.shadowRoot);for(const node of findMeetingAudio(element))audio.add(node);for(const node of audio)void node.play().catch(()=>{});}}catch{} }
 function stabilityIntent(kind,value){if(!stable.active)return;stable.want[kind]=value;stable.badSince[kind]=0;stable.attempt[kind]=Date.now();}
@@ -915,6 +915,7 @@ $('shareScreen').onclick=async()=>{
   // Some SDK/browser combinations resolve before screenShareUpdate is delivered.
   for(let i=0;i<15&&self.screenShareEnabled!==true&&api?.self===self&&gen===shareApprovalGeneration;i++)await new Promise(r=>setTimeout(r,200));
   if(api?.self!==self||gen!==shareApprovalGeneration)return;
+  if(guest&&!screenAuthorized()){await stopUnapprovedShare();return;}
   if(self.screenShareEnabled===true)showShareNotice('Your screen is being shared.');
   else showShareNotice(shareFailureMessage(),true);
  }catch(e){if(api?.self===self&&gen===shareApprovalGeneration){const name=String(e?.name||'');showShareNotice(name==='NotAllowedError'?'Screen capture was cancelled or blocked by the browser. Tap Share screen again and allow capture, or try a supported browser.':name==='NotSupportedError'?shareUnavailableMessage():shareFailureMessage(),true);console.warn('Screen sharing:',e);}}
