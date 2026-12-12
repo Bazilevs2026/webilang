@@ -112,6 +112,7 @@
  function closeNative(){if(typeof nativeMode!=='undefined'&&nativeMode&&gallery){nativeMode=false;el('video').classList.add('custom-mode');gallery.classList.remove('hidden');el('nativeView').textContent='Native meeting controls';}}
  function open(key){
   if(key&&!panels.includes(key))return;
+  if(key==='mobile-share'||(guest&&key==='materials'))return;
   if(current==='settings'&&key!=='settings')closeNative();
   if(current==='chat'&&key!=='chat')el('chatText').blur();current=key||'';room.classList.toggle('chat-open',current==='chat');if(current==='chat'){unread=0;updateUnread();dismissToast();}syncChatViewport();room.classList.toggle('dock-open',!!current);dock.classList.toggle('hidden',!current);
   for(const p of panels)el('dock-'+p).classList.toggle('hidden',p!==current);
@@ -125,7 +126,7 @@
   el('wlToolbar').classList.toggle('hidden',!joined);
   const sharing=joined&&api?.self?.screenShareEnabled===true;el('shareScreen').classList.toggle('hidden',sharing);el('stopShare').classList.toggle('hidden',!sharing);
   el('wlInvite').classList.toggle('hidden',!teacher||privateAI);
-  el('wlChaz').classList.toggle('hidden',!teacher);el('wlMaterials').classList.toggle('hidden',!joined||(!teacher&&!guest));el('wlMaterials').dataset.dock=guest?'mobile-share':'materials';
+  el('wlChaz').classList.toggle('hidden',!teacher);el('wlMaterials').classList.toggle('hidden',!joined||!teacher);el('wlMaterials').dataset.dock='materials';
   el('wlRecord').classList.toggle('hidden',!recordedRoom||!teacher);
   el('wlLiveLabel').textContent=joined?'Live':'Ready';if(joined)el('newRoom').classList.add('hidden');if(!joined)el('wlParticipantCount').textContent='';
   if(joined&&!wasJoined){lostConnection=false;closeNative();if(current==='invite')open('');}
@@ -136,7 +137,7 @@
   el('wlRecordingBadge').textContent=recordingState==='RECORDING'?'● Recording':recordingState==='PAUSED'?'Ⅱ Recording paused'+(transcriptEnabled?' · transcript on':''):transcriptEnabled?'Transcript on':'';
   const s=window.classroomKostya?.displayState?.();
   el('wlChazIndicator').classList.toggle('hidden',!s||!joined);if(s)el('wlChazIndicator').textContent=(window.classroomKostya?.teacherName?.()||'AI teacher')+' · '+s;
-  if(!teacher&&['invite','chaz','materials'].includes(current))open('');
+  if(current==='mobile-share'||!teacher&&['invite','chaz','materials'].includes(current))open('');
   if(current==='record'&&!recordedRoom)open('');
  }
  function materialChanged(isOpen){
