@@ -829,7 +829,7 @@ function updateShare(){const self=api?.self;const joined=self?.roomState==='join
   if(joined&&!aiBooted&&aiConfig&&window.classroomKostya?.privateStart){aiBooted=true;void window.classroomKostya.privateStart(aiConfig);}
  }
  if(self&&self.roomState!==lastRoomState){lastRoomState=self.roomState;if(joined){gridConfigured=false;subscriptionAttempts.clear();lastShareSync=0;msg('roomStatus','Connected · classroom live');}else if(self.roomState!=='idle')msg('roomStatus','Meeting connection: '+String(self.roomState)+' · waiting for recovery');}
- if(joined){const count=sharePeers().length;if(lastPeerCount>count){msg('roomStatus','A participant connection was lost or ended. They can rejoin the same classroom.');}lastPeerCount=count;}updateChatControls(joined);renderShareApproval(joined);$('shareScreen').textContent=shareStarting?'Opening…':!browserCanShare()?(guest?'Share screen':'Share materials'):guest&&!screenAuthorized()?(shareDecision==='pending'?'Waiting for teacher…':'Share screen'):'Share screen';$('shareScreen').disabled=!joined||mediaBusy||shareSending||shareStarting||self?.screenShareEnabled===true||(guest&&shareDecision==='pending');if(joined&&guest&&!screenAuthorized()&&self?.screenShareEnabled)void stopUnapprovedShare();$('stopShare').disabled=!joined||mediaBusy||typeof self?.disableScreenShare!=='function'||self?.screenShareEnabled!==true;
+ if(joined){const count=sharePeers().length;if(lastPeerCount>count){msg('roomStatus','A participant connection was lost or ended. They can rejoin the same classroom.');}lastPeerCount=count;}updateChatControls(joined);renderShareApproval(joined);$('shareScreen').textContent=shareStarting?'Opening…':!browserCanShare()?'Share screen':guest&&!screenAuthorized()?(shareDecision==='pending'?'Waiting for teacher…':'Share screen'):'Share screen';$('shareScreen').disabled=!joined||mediaBusy||shareSending||shareStarting||self?.screenShareEnabled===true||(guest&&shareDecision==='pending');if(joined&&guest&&!screenAuthorized()&&self?.screenShareEnabled)void stopUnapprovedShare();$('stopShare').disabled=!joined||mediaBusy||typeof self?.disableScreenShare!=='function'||self?.screenShareEnabled!==true;
  $('micToggle').disabled=!joined||mediaBusy;$('camToggle').disabled=!joined||mediaBusy;$('camRestart').disabled=!joined||mediaBusy;$('nativeView').disabled=!api||!gallery;$('restoreAudio').disabled=!joined||audioSwitching;$('reconnectRoom').disabled=!api||busy;$('nativeView').classList.toggle('hidden',guest);
  $('micToggle').textContent=self?.audioEnabled===true?'Mute mic':'Unmute mic';$('camToggle').textContent=self?.videoEnabled===true?'Turn camera off':'Turn camera on';
  $('micToggle').classList.toggle('off',self?.audioEnabled!==true);$('camToggle').classList.toggle('off',self?.videoEnabled!==true);
@@ -841,7 +841,7 @@ function updateShare(){const self=api?.self;const joined=self?.roomState==='join
 let stable={};
 function stabilityStart(){stable={active:!privateAI,ready:false,hidden:document.hidden,want:{audio:true,video:!privateAI},restoreUntil:0,restoreAfter:0,lostAt:0,joins:0,lastJoin:0,running:false,attempt:{audio:0,video:0},badSince:{audio:0,video:0}};}
 function stabilityStop(){if(stable.running)mediaBusy=false;stable={};}
-function stabilitySnapshot(){const self=api?.self;if(stable.active&&self?.roomState==='joined'&&!mediaBusy&&!shareStarting&&Date.now()>stable.restoreUntil){stable.want.audio=self.audioEnabled===true;stable.want.video=self.videoEnabled===true;}}
+function stabilitySnapshot(){const self=api?.self;if(stable.active&&self?.roomState==='joined'&&!stable.ready){stable.want.audio=self.audioEnabled===true;stable.want.video=self.videoEnabled===true;}}
 function stabilityResume(){if(!stable.active||!api||document.hidden)return;const now=Date.now();stable.hidden=false;stable.restoreUntil=now+25000;stable.restoreAfter=now+1800;stable.badSince={audio:0,video:0};subscriptionAttempts.clear();lastShareSync=0;try{for(const t of tiles.values()){t.lastPlay=0;if(t.video.srcObject)void t.video.play().catch(()=>{});}if(element){const audio=findMeetingAudio(element.shadowRoot);for(const node of findMeetingAudio(element))audio.add(node);for(const node of audio)void node.play().catch(()=>{});}}catch{} }
 function stabilityIntent(kind,value){if(!stable.active)return;stable.want[kind]=value;stable.badSince[kind]=0;stable.attempt[kind]=Date.now();}
 async function stabilityTick(){const st=stable,client=api,self=client?.self;if(!st.active||!self||st.running||busy||mediaBusy||shareStarting||document.hidden||navigator.onLine===false)return;const now=Date.now(),state=self.roomState;
@@ -850,8 +850,8 @@ async function stabilityTick(){const st=stable,client=api,self=client?.self;if(!
  if(!st.ready){st.ready=true;st.want={audio:self.audioEnabled===true,video:self.videoEnabled===true};return;}
  if(st.lostAt){st.lostAt=0;st.joins=0;stabilityResume();}
  if(now<st.restoreAfter)return;const restoring=now<st.restoreUntil;
- for(const kind of ['video','audio']){const enabled=self[kind+'Enabled']===true,track=self[kind+'Track'];if(!restoring&&enabled)st.want[kind]=true;if(!restoring&&!enabled){st.want[kind]=false;st.badSince[kind]=0;continue;}if(!st.want[kind])continue;
- const tile=kind==='video'?tiles.get('self:camera'):null;const frozen=!!tile&&tile.lastFrameAt>0&&now-tile.lastFrameAt>8000;const bad=!enabled||!track||track.readyState!=='live'||track.muted===true||track.enabled===false||frozen;
+ for(const kind of ['video','audio']){const enabled=self[kind+'Enabled']===true,track=self[kind+'Track'];if(!st.want[kind]){st.badSince[kind]=0;continue;}
+ const tile=kind==='video'?tiles.get('self:camera'):null;const frozen=!!tile&&tile.mode!=='none'&&now-(tile.lastFrameAt||tile.attachedAt||now)>8000;const bad=!enabled||!track||track.readyState!=='live'||track.muted===true||track.enabled===false||frozen;
  if(!bad){st.badSince[kind]=0;continue;}if(!st.badSince[kind])st.badSince[kind]=now;if(now-st.badSince[kind]<3500||now-st.attempt[kind]<20000)continue;
  st.attempt[kind]=now;st.running=true;mediaBusy=true;const cap=kind==='video'?'Video':'Audio';try{if(enabled)await self['disable'+cap]();if(st===stable&&client===api&&st.active&&st.want[kind]&&!document.hidden)await self['enable'+cap]();}catch(e){console.warn('Classroom media recovery:',kind,e);}finally{st.running=false;if(st===stable){mediaBusy=false;st.badSince[kind]=0;}}return;}
 }
@@ -901,7 +901,7 @@ $('reconnectRoom').onclick=async()=>{if(!api||busy||privateAI)return;await $('le
 function clearGallery(){stabilityStop();window.classroomNativePresentation?.reset();window.classroomTeachAI?.reset();window.classroomLearnerMemory?.reset();window.classroomFollow?.reset();window.classroomLayout?.reset();window.classroomMaterials?.reset();$('room').classList.remove('live-connected');++recordEpoch;recordLastCheck=0;recordingState='UNKNOWN';renderRecording();lastRoomState='';lastPeerCount=0;clearClassroomAudio();disconnectChat();$('classroomWorkspace').classList.add('hidden');for(const off of galleryListeners)off();galleryListeners=[];remoteStates.clear();++subscriptionEpoch;subscriptionAttempts.clear();subscriptionError='';gridConfigured=false;gridConfiguring=false;for(const key of tiles.keys())dropTile(key);gallery=null;camGrid=null;screenGrid=null;presentationStage=null;showOwnPresentation=false;wasSharing=false;nativeMode=false;$('video').classList.remove('custom-mode');$('mediaDiagnostic').textContent='Video diagnostics will appear after joining.';}
 $('shareScreen').onclick=async()=>{
  if(!api?.self||api.self.roomState!=='joined'||shareStarting)return;
- if(!browserCanShare()){if(guest)showShareNotice(shareUnavailableMessage(),true);else window.classroomLayout?.openPanel('materials');return;}
+ if(!browserCanShare()){showShareNotice(shareUnavailableMessage(),true);return;}
  if(!shareProviderAllowed()){showShareNotice('Screen sharing is blocked by the meeting permissions. Ask the teacher to check the classroom preset.',true);return;}
  if(typeof api.self.enableScreenShare!=='function'){showShareNotice('This meeting does not support screen sharing on your device.',true);return;}
  if(guest&&!screenAuthorized()){await requestShare();return;}
@@ -913,7 +913,7 @@ $('shareScreen').onclick=async()=>{
   if(api?.self!==self||gen!==shareApprovalGeneration)return;
   if(guest&&!screenAuthorized()){await stopUnapprovedShare();return;}
   // Some SDK/browser combinations resolve before screenShareUpdate is delivered.
-  for(let i=0;i<15&&self.screenShareEnabled!==true&&api?.self===self&&gen===shareApprovalGeneration;i++)await new Promise(r=>setTimeout(r,200));
+  for(let i=0;i<30&&self.screenShareEnabled!==true&&api?.self===self&&gen===shareApprovalGeneration;i++)await new Promise(r=>setTimeout(r,200));
   if(api?.self!==self||gen!==shareApprovalGeneration)return;
   if(guest&&!screenAuthorized()){await stopUnapprovedShare();return;}
   if(self.screenShareEnabled===true)showShareNotice('Your screen is being shared.');
