@@ -13,7 +13,7 @@ export function createStudioView(stage,classic) {
  async function attachStream(next,onLost=()=>{}){if(!next||typeof next.getVideoTracks!=='function'||!next.getVideoTracks().some(t=>t.readyState==='live'))throw Error('A live video track is required');usePhoto();const ticket=generation;stream=next;video.srcObject=next;const onEnded=()=>{if(ticket===generation&&!next.getVideoTracks().some(t=>t.readyState==='live')){usePhoto();onLost();}};for(const track of next.getVideoTracks()){track.addEventListener('ended',onEnded);endedHandlers.push([track,onEnded]);}
  try{await video.play();if(ticket!==generation)return false;if(!next.getVideoTracks().some(t=>t.readyState==='live')){usePhoto();return false;}video.hidden=false;classic.style.visibility='hidden';stage.dataset.videoMode='video';return true;}catch(error){if(ticket===generation)usePhoto();throw error;}}
  stage.dataset.videoMode='classic';
- return Object.freeze({attachStream,useClassic,usePhoto,async enableLiveAudio(){if(!stream?.getAudioTracks().some(t=>t.readyState==='live'))throw Error('Anam audio track missing');video.muted=false;try{await video.play();}catch(e){video.muted=true;throw e;}},disableLiveAudio(){video.muted=true;},dispose(){useClassic();photo.remove();video.remove();}});
+ return Object.freeze({attachStream,useClassic,usePhoto,async enableLiveAudio(){if(!stream?.getAudioTracks().some(t=>t.readyState==='live'))throw Error('Anam audio track missing');video.muted=false;try{await video.play();}catch(e){video.muted=true;throw e;}},disableLiveAudio(){video.muted=true;},getStream:()=>stream,dispose(){useClassic();photo.remove();video.remove();}});
 }
 export function installKostyaStudio({stage,classic,card,start,end,status,onAudioRoute=()=>{}}) {
  const view=createStudioView(stage,classic),key='webilang.kostya.studio.background.v1';
@@ -23,22 +23,25 @@ export function installKostyaStudio({stage,classic,card,start,end,status,onAudio
  const mode=bar.querySelector('.studio-mode'),toggle=bar.querySelector('.studio-switch'),realistic=bar.querySelector('.studio-realistic');
  bar.querySelector('.studio-head-actions').style.flexWrap='wrap';
  const liveNote=document.createElement('p');liveNote.className='studio-live-note';liveNote.hidden=true;liveNote.setAttribute('role','status');liveNote.style.cssText='font-size:12px;color:#526750;margin:8px 0;overflow-wrap:anywhere';stage.after(liveNote);
- let benchmarkSample=null,selected=false,sessionActive=false,provider=null,transport=null,timer=0,run=0,providerAudio=false,liveModule=null,speechCheck=0,submitted=0,responding=false;
+ const timing=document.createElement('p');timing.hidden=true;timing.style.cssText='font-size:12px;color:#526750;margin:4px 0;font-variant-numeric:tabular-nums';liveNote.after(timing);
+ let benchmarkSample=null,selected=false,sessionActive=false,provider=null,transport=null,timer=0,run=0,providerAudio=false,liveModule=null,speechCheck=0,submitted=0,responding=false,turnAt=0,firstSent=0,monitor=null,monitorGain=null,monitorSource=null,monitorRAF=0,monitorData=null;
+ function stopMonitor(){cancelAnimationFrame(monitorRAF);monitorRAF=0;try{monitorSource?.disconnect();monitor?.disconnect();monitorGain?.disconnect();}catch{}monitor=null;monitorGain=null;monitorSource=null;monitorData=null;}
+ function watchOutput(context){stopMonitor();try{monitorSource=context.createMediaStreamSource(view.getStream());monitor=context.createAnalyser();monitor.fftSize=512;monitorData=new Float32Array(monitor.fftSize);monitorGain=context.createGain();monitorGain.gain.value=0;monitorSource.connect(monitor);monitor.connect(monitorGain);monitorGain.connect(context.destination);const tick=()=>{if(!monitor)return;monitor.getFloatTimeDomainData(monitorData);let energy=0;for(const x of monitorData)energy+=x*x;if(firstSent&&Math.sqrt(energy/monitorData.length)>.004){const now=performance.now();timing.hidden=false;timing.textContent='Last turn: Qwen → Anam input '+((firstSent-turnAt)/1000).toFixed(2)+' s · Anam input → output '+((now-firstSent)/1000).toFixed(2)+' s · total '+((now-turnAt)/1000).toFixed(2)+' s';firstSent=0;turnAt=0;}monitorRAF=requestAnimationFrame(tick);};monitorRAF=requestAnimationFrame(tick);}catch{stopMonitor();}}
  function route(enabled){if(providerAudio===enabled)return;providerAudio=enabled;try{onAudioRoute(enabled);}catch(e){console.warn('Avatar audio route',e);}}
  function syncButtons(){realistic.setAttribute('aria-pressed',String(selected));realistic.textContent=provider?'Stop realistic mode':selected?'Realistic Kostya ✓':'Realistic Kostya';realistic.disabled=sessionActive&&!selected&&!provider;toggle.textContent=selected||provider?'Classic 3D':engine.mode==='classic'?'Photo preview':'Classic 3D';}
- function stopRealistic(message='',keepSelection=false){++run;clearTimeout(timer);clearTimeout(speechCheck);speechCheck=0;submitted=0;responding=false;timer=0;const had=!!provider||selected;provider=null;const old=transport;transport=null;selected=keepSelection&&selected;view.disableLiveAudio();if(had){if(selected)engine.showPhoto();else engine.showClassic();}route(false);old?.remove();if(message)liveNote.textContent=message;syncButtons();}
- async function beginSession(){
+ function stopRealistic(message='',keepSelection=false){++run;stopMonitor();firstSent=0;turnAt=0;clearTimeout(timer);clearTimeout(speechCheck);speechCheck=0;submitted=0;responding=false;timer=0;const had=!!provider||selected;provider=null;const old=transport;transport=null;selected=keepSelection&&selected;view.disableLiveAudio();if(had){if(selected)engine.showPhoto();else engine.showClassic();}route(false);old?.remove();if(message)liveNote.textContent=message;syncButtons();}
+ async function beginSession(context){
   sessionActive=true;syncButtons();if(!selected||!liveModule)return false;
   const ticket=++run;submitted=0;let failure='';liveNote.textContent='Connecting realistic Kostya…';timer=setTimeout(()=>{if(ticket===run)stopRealistic('75-second pilot finished. Continuing with Classic 3D.');},75000);
   transport=document.createElement('video');transport.id='wl-anam-live-'+ticket;transport.hidden=true;transport.muted=true;transport.playsInline=true;transport.autoplay=true;stage.append(transport);
   const fail=reason=>{if(ticket===run)stopRealistic(reason+' Continuing with Classic 3D.');};
   try{
-   provider=new liveModule.LiveAnamProvider({video:transport,getToken:async signal=>{try{return await liveModule.getAnamPilotToken(signal);}catch(e){failure=e.message;throw e;}},onClosed:()=>fail('Anam session ended.'),onFault:reason=>queueMicrotask(()=>fail(reason)),onProgress:seconds=>{if(ticket!==run)return;submitted=seconds;liveNote.textContent='Anam connected · '+seconds.toFixed(1)+' s of live Qwen speech submitted.';}});
+   provider=new liveModule.LiveAnamProvider({video:transport,getToken:async signal=>{try{return await liveModule.getAnamPilotToken(signal);}catch(e){failure=e.message;throw e;}},onClosed:()=>fail('Anam session ended.'),onFault:reason=>queueMicrotask(()=>fail(reason)),onProgress:seconds=>{if(ticket!==run)return;if(turnAt&&!firstSent)firstSent=performance.now();submitted=seconds;liveNote.textContent='Anam connected · '+seconds.toFixed(1)+' s of live Qwen speech submitted.';}});
    syncButtons();
    const ok=await engine.connect(provider);if(ticket!==run)return false;
    if(!ok)throw Error(failure||'Could not connect Anam.');
    await view.enableLiveAudio();if(ticket!==run){view.disableLiveAudio();return false;}
-   route(true);liveNote.textContent='Realistic Kostya connected · live Qwen voice · private 75-second pilot.';syncButtons();return true;
+   route(true);if(context)watchOutput(context);liveNote.textContent='Realistic Kostya connected · live Qwen voice · private 75-second pilot.';syncButtons();return true;
   }catch(e){fail(e.message||'Realistic mode unavailable.');return false;}
  }
  const bridge=new AvatarAudioBridge({onStatus:s=>updateDiagnostics(s),onFrame:f=>benchmarkSample?.push(f)});
@@ -46,7 +49,7 @@ export function installKostyaStudio({stage,classic,card,start,end,status,onAudio
  toggle.onclick=()=>{if(selected||provider){stopRealistic('Classic 3D selected.');return;}if(engine.mode==='classic')engine.showPhoto();else engine.showClassic();syncButtons();};
  realistic.onclick=()=>{if(selected||provider){stopRealistic('Classic 3D selected.');return;}if(sessionActive||!liveModule)return;selected=true;engine.showPhoto();liveNote.textContent='Realistic mode selected. Start conversation to send only Kostya’s Qwen speech to Anam. Uses Anam minutes; stops after 75 seconds.';syncButtons();};
  engine.showPhoto();syncButtons();
- void import('./live-anam-session.js?v=2').then(async m=>{if(await m.isAnamAdmin()){liveModule=m;realistic.hidden=false;liveNote.hidden=false;liveNote.textContent='Private pilot: select Realistic Kostya before starting a conversation. Tutor speech only; 75-second limit.';syncButtons();}}).catch(()=>{});
+ void import('./live-anam-session.js?v=3').then(async m=>{if(await m.isAnamAdmin()){liveModule=m;realistic.hidden=false;liveNote.hidden=false;liveNote.textContent='Private pilot: select Realistic Kostya before starting a conversation. Tutor speech only; 75-second limit.';syncButtons();}}).catch(()=>{});
  const onHidden=()=>{if(document.hidden&&provider)stopRealistic('Realistic pilot stopped when the page was hidden. Classic 3D remains available.');};
  document.addEventListener('visibilitychange',onHidden);
  window.addEventListener('pagehide',onHidden);
@@ -59,10 +62,10 @@ export function installKostyaStudio({stage,classic,card,start,end,status,onAudio
  let hearing=false;
  function observeEvent(event){
  const type=event?.type;
- if(type==='input_audio_buffer.speech_started'&&!hearing){hearing=true;responding=false;clearTimeout(speechCheck);provider?.setListening(true);engine.interrupt('learner-speech');}
- else if(type==='input_audio_buffer.speech_stopped'||type==='response.created'){hearing=false;provider?.setListening(false);}
+ if(type==='input_audio_buffer.speech_started'&&!hearing){hearing=true;responding=false;turnAt=0;firstSent=0;clearTimeout(speechCheck);provider?.setListening(true);engine.interrupt('learner-speech');}
+ else if(type==='input_audio_buffer.speech_stopped'||type==='response.created'){hearing=false;provider?.setListening(false);if(type==='input_audio_buffer.speech_stopped'){turnAt=performance.now();firstSent=0;}}
  else if(type==='response.cancelled'||type==='response.canceled'){responding=false;clearTimeout(speechCheck);engine.interrupt('response-cancelled');}
- if(provider&&type==='response.created'){responding=true;clearTimeout(speechCheck);const ticket=run,baseline=submitted;liveNote.textContent='Qwen is answering · waiting for live audio…';speechCheck=setTimeout(()=>{if(ticket===run&&provider&&submitted<=baseline+.02)stopRealistic('No Qwen speech reached Anam. Returning to direct Qwen sound and Classic 3D.');},12000);}
+ if(provider&&type==='response.created'){if(!turnAt){turnAt=performance.now();firstSent=0;}responding=true;clearTimeout(speechCheck);const ticket=run,baseline=submitted;liveNote.textContent='Qwen is answering · waiting for live audio…';speechCheck=setTimeout(()=>{if(ticket===run&&provider&&submitted<=baseline+.02)stopRealistic('No Qwen speech reached Anam. Returning to direct Qwen sound and Classic 3D.');},12000);}
  if(provider&&type==='error')liveNote.textContent='Qwen error: '+String(event.error?.message||'unknown').slice(0,180);
 }
  function setBackground(data){if(!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(data)||data.length>3000000)throw Error('Invalid background image');stage.style.setProperty('--studio-backdrop','url("'+data+'")');stage.classList.add('studio-custom');}
