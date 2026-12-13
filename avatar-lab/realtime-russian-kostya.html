@@ -78,7 +78,10 @@ body.ask-kostya-realistic .stage{height:auto!important;min-height:0!important;as
 body.ask-kostya-realistic .stage::before{display:none!important}
 body.ask-kostya-realistic #scene{visibility:hidden!important}
 body.ask-kostya-realistic .studio-photo-layer{position:absolute;inset:0;z-index:3;background-color:#26382d;background-size:cover;background-position:center;background-repeat:no-repeat;display:none}
-body.ask-kostya-realistic .stage[data-video-mode=photo] .studio-photo-layer{display:block}
+body.ask-kostya-realistic .stage[data-video-mode=photo] .studio-photo-layer{display:grid;place-items:center;background-image:none!important}
+body.ask-kostya-realistic .studio-anam-poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center}
+body.ask-kostya-realistic .studio-anam-poster [hidden]{display:none!important}
+body.ask-kostya-realistic .studio-poster-placeholder{color:#e4e9e2;font-weight:600;font-size:14px;letter-spacing:.02em}
 .studio-neural-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:4;background:#26382d}
 .studio-neural-video[hidden]{display:none!important}
 body.ask-kostya-realistic .studio-live-note{margin:0!important;padding:4px 6px;text-align:center;font-size:12px!important;line-height:1.35;color:#526750}
@@ -935,8 +938,8 @@ setAvatarCopy();
 changeAvatar();
 if(teacherMode&&window.parent!==window){
  rtStart.disabled=true;
- (async()=>{const m=await import('./live-anam-session.js?v=3');if(!await m.isAnamAdmin())return;
- const {installKostyaStudio}=await import('./kostya-studio-view.js?v=11');if(rtcBusy)return;
+ (async()=>{const m=await import('./live-anam-session.js?v=4');if(!await m.isAnamAdmin())return;
+ const {installKostyaStudio}=await import('./kostya-studio-view.js?v=12');if(rtcBusy)return;
  document.body.classList.add('ask-kostya-realistic');
  wlStudio=installKostyaStudio({stage:roleStage,classic:host,card:document.getElementById('realtimeCard'),start:rtStart,end:rtEnd,status:rtStatus,compact:true,adminModule:m,russian:interviewScenario==='russian_kostya_teacher',onAudioRoute:useAnam=>{rtAudio.muted=useAnam;if(!useAnam&&rtRemoteStream)void rtAudio.play().catch(()=>{});}});wlAttachStudioRemote();
  })().catch(error=>{document.body.classList.remove('ask-kostya-realistic');console.warn('Optional studio unavailable:',error);}).finally(()=>{if(!rtcBusy)rtStart.disabled=false;});
