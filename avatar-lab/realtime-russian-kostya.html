@@ -934,11 +934,12 @@ if(interviewMode||russianInterview||genderInterview){
 setAvatarCopy();
 changeAvatar();
 if(teacherMode&&window.parent!==window){
+ rtStart.disabled=true;
  (async()=>{const m=await import('./live-anam-session.js?v=3');if(!await m.isAnamAdmin())return;
  const {installKostyaStudio}=await import('./kostya-studio-view.js?v=11');if(rtcBusy)return;
  document.body.classList.add('ask-kostya-realistic');
  wlStudio=installKostyaStudio({stage:roleStage,classic:host,card:document.getElementById('realtimeCard'),start:rtStart,end:rtEnd,status:rtStatus,compact:true,adminModule:m,russian:interviewScenario==='russian_kostya_teacher',onAudioRoute:useAnam=>{rtAudio.muted=useAnam;if(!useAnam&&rtRemoteStream)void rtAudio.play().catch(()=>{});}});wlAttachStudioRemote();
- })().catch(error=>{document.body.classList.remove('ask-kostya-realistic');console.warn('Optional studio unavailable:',error);});
+ })().catch(error=>{document.body.classList.remove('ask-kostya-realistic');console.warn('Optional studio unavailable:',error);}).finally(()=>{if(!rtcBusy)rtStart.disabled=false;});
 }
 
 </script></body></html>
