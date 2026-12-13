@@ -571,7 +571,7 @@ window.addEventListener('message',ev=>{
 let rtcPeer=null,rtcStream=null,rtcChannel=null,rtcAnalyser=null,rtcAudioCtx=null,rtcRAF=0,rtcBusy=false,rtcGeneration=0;
 let wlQwenSender=null,wlQwenVoice='',wlQwenConfigured=false,wlQwenReady=false;
 // Studio only: remote assistant audio, never rtcStream (the student's mic).
-let wlStudio=null,wlStudioRemote=null;
+let wlStudio=null,wlStudioRemote=null,wlStudioStartup=null;
 function wlAttachStudioRemote(){const input=wlStudioRemote;if(wlStudio&&input&&input.generation===rtcGeneration)void wlStudio.attachRemote(input).catch(()=>{});}
 function wlStudioEvent(m){if(wlStudio)wlStudio.observeEvent(m);}
 let wlSearchConfirmed=false,wlSearchLastResponse='',wlSearchRetry=false,wlSearchInitialSession=null;
@@ -748,13 +748,14 @@ function wlQwenHandleEvent(m,channel){
   wlQwenReady=true;if(teacherMode&&!wlSearchConfirmed)wlSearchStatus(wlSearchRetry?'Live knowledge · unavailable; ordinary tutoring':'Live knowledge · search not confirmed by Qwen');
    if(teacherMode){wlTeacherContextSent='';wlMemorySent=false;wlCharacterSent=false;}
    // Do not make audio depend on Supabase profile or Student Memory requests.
-   if(wlQwenSender&&rtcStream)wlQwenSender.replaceTrack(rtcStream.getAudioTracks()[0]).catch(e=>rtMessage('Microphone: '+e.message));
+   const readyGeneration=rtcGeneration;
+ const finishVoiceStart=()=>{if(readyGeneration!==rtcGeneration||!rtcStream||!wlQwenReady)return; if(wlQwenSender)wlQwenSender.replaceTrack(rtcStream.getAudioTracks()[0]).catch(e=>rtMessage('Microphone: '+e.message));rtMessage(genderInterview?'Qwen '+avatarName()+' ready · Ask your first interview question.':'Qwen Kostya ready · Speak when ready.');if(wlStudio?.usesProviderAudio()&&channel.readyState==='open'){try{channel.send(JSON.stringify({type:'response.create',response:{instructions:'Greet the learner in one short natural English sentence, then listen.'}}));}catch(e){rtMessage('Greeting failed: '+e.message);}}};
    if(teacherMode){
      wlSendTeacherContext();
      void wlSendStudentMemory();
      if(interviewScenario==='kostya_teacher')void wlSendKostyaCharacter();
    }
-  rtMessage(genderInterview?'Qwen '+avatarName()+' ready · Ask your first interview question.':'Qwen Kostya ready · Speak when ready.');if(wlStudio?.usesProviderAudio()&&channel.readyState==='open'){try{channel.send(JSON.stringify({type:'response.create',response:{instructions:'Greet the learner briefly in natural English, then listen.'}}));}catch(e){rtMessage('Greeting failed: '+e.message);}}return true;
+  if(wlStudioStartup){rtMessage('Qwen ready · preparing selected avatar…');void wlStudioStartup.then(finishVoiceStart);}else finishVoiceStart();return true;
  }
  return false;
 }
@@ -784,7 +785,7 @@ rtAudio.addEventListener('error',()=>soundStatus('playback error · tap Enable i
 
 const rtMessage=s=>{rtStatus.textContent=s};
 function rtCleanup(){
- wlStudioRemote=null;wlStudio?.endSession();
+ wlStudioRemote=null;wlStudioStartup=null;wlStudio?.endSession();
  if(genderInterview&&window.parent!==window)window.parent.postMessage({source:"webilang-gender-qwen",type:"ended",scenario:interviewScenario},location.origin);
   ++rtcGeneration;
   active=false;
@@ -839,7 +840,7 @@ rtStart.onclick=async()=>{
        if(qwenMode&&teacherMode&&interviewScenario==='kostya_teacher'&&interviewParams.get('studio')==='1'&&e.track.kind==='audio'&&sessionGeneration===rtcGeneration){wlStudioRemote={context:rtcAudioCtx,stream,source,generation:sessionGeneration};wlAttachStudioRemote();}}catch(err){console.warn('Visual mouth animation unavailable',err)}
    };
    const acquired=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});if(sessionGeneration!==rtcGeneration){acquired.getTracks().forEach(t=>t.stop());return;}rtcStream=acquired;
-   if(wlStudio){rtMessage('Preparing Kostya’s selected appearance…');await wlStudio.beginSession();if(sessionGeneration!==rtcGeneration)return;}
+   if(wlStudio){rtMessage('Preparing Kostya’s selected appearance…');wlStudioStartup=wlStudio.beginSession(rtcAudioCtx).catch(()=>false);}
    if(qwenMode){wlQwenSender=rtcPeer.addTransceiver('audio',{direction:'sendrecv'}).sender;}else rtcStream.getAudioTracks().forEach(track=>rtcPeer.addTrack(track,rtcStream));
    rtcChannel=rtcPeer.createDataChannel('oai-events');
    if(qwenMode)rtcPeer.ondatachannel=ev=>{
@@ -916,7 +917,7 @@ changeAvatar();
 // Opt-in pilot; existing module embeddings and teacher behavior remain unchanged.
 if(teacherMode&&interviewScenario==='kostya_teacher'&&interviewParams.get('studio')==='1'){
  document.body.classList.add('kostya-studio');
- import('./kostya-studio-view.js?v=8').then(({installKostyaStudio})=>{wlStudio=installKostyaStudio({stage:roleStage,classic:host,card:document.getElementById('realtimeCard'),start:rtStart,end:rtEnd,status:rtStatus,onAudioRoute:useAnam=>{rtAudio.muted=useAnam;if(!useAnam&&rtRemoteStream)void rtAudio.play().catch(()=>{});}});wlAttachStudioRemote();}).catch(error=>{document.body.classList.remove('kostya-studio');console.warn('Optional studio unavailable:',error);});
+ import('./kostya-studio-view.js?v=9').then(({installKostyaStudio})=>{wlStudio=installKostyaStudio({stage:roleStage,classic:host,card:document.getElementById('realtimeCard'),start:rtStart,end:rtEnd,status:rtStatus,onAudioRoute:useAnam=>{rtAudio.muted=useAnam;if(!useAnam&&rtRemoteStream)void rtAudio.play().catch(()=>{});}});wlAttachStudioRemote();}).catch(error=>{document.body.classList.remove('kostya-studio');console.warn('Optional studio unavailable:',error);});
 }
 
 </script></body></html>
