@@ -2,9 +2,10 @@
 import {AvatarEngine} from './avatar-engine.js?v=1';
 import {AvatarAudioBridge} from './avatar-audio-bridge.js?v=3';
 import {installBenchmarkSample} from './avatar-benchmark-sample.js?v=1';
-export function createStudioView(stage,classic) {
+export function createStudioView(stage,classic,{compact=false,russian=false}={}) {
  if(!stage||!classic)throw Error('Studio stage missing');
  const photo=document.createElement('div');photo.className='studio-photo-layer';photo.setAttribute('role','img');photo.setAttribute('aria-label','Photographic reference of Kostya in the Webilang studio');stage.append(photo);
+ let poster=null;if(compact){photo.classList.add('studio-anam-poster');photo.removeAttribute('role');photo.removeAttribute('aria-label');const empty=document.createElement('span');empty.className='studio-poster-placeholder';empty.textContent=russian?'Костя · ИИ-преподаватель':'Kostya · AI Teacher';photo.append(empty);poster=document.createElement('img');poster.alt=russian?'Костя':'Kostya';poster.hidden=true;poster.referrerPolicy='no-referrer';poster.addEventListener('load',()=>{poster.hidden=false;empty.hidden=true;});poster.addEventListener('error',()=>{poster.hidden=true;empty.hidden=false;});photo.append(poster);}
  const video=document.createElement('video');video.playsInline=true;video.autoplay=true;video.muted=true;video.hidden=true;video.className='studio-neural-video';video.setAttribute('aria-label','Realistic tutor video');stage.append(video);
  let generation=0,stream=null,endedHandlers=[];
  function detach(){video.muted=true;for(const [track,handler] of endedHandlers)track.removeEventListener('ended',handler);endedHandlers=[];video.pause();video.srcObject=null;stream=null;}
@@ -13,10 +14,10 @@ export function createStudioView(stage,classic) {
  async function attachStream(next,onLost=()=>{}){if(!next||typeof next.getVideoTracks!=='function'||!next.getVideoTracks().some(t=>t.readyState==='live'))throw Error('A live video track is required');usePhoto();const ticket=generation;stream=next;video.srcObject=next;const onEnded=()=>{if(ticket===generation&&!next.getVideoTracks().some(t=>t.readyState==='live')){usePhoto();onLost();}};for(const track of next.getVideoTracks()){track.addEventListener('ended',onEnded);endedHandlers.push([track,onEnded]);}
  try{await video.play();if(ticket!==generation)return false;if(!next.getVideoTracks().some(t=>t.readyState==='live')){usePhoto();return false;}video.hidden=false;classic.style.visibility='hidden';stage.dataset.videoMode='video';return true;}catch(error){if(ticket===generation)usePhoto();throw error;}}
  stage.dataset.videoMode='classic';
- return Object.freeze({attachStream,useClassic,usePhoto,async enableLiveAudio(){if(!stream?.getAudioTracks().some(t=>t.readyState==='live'))throw Error('Anam audio track missing');video.muted=false;try{await video.play();}catch(e){video.muted=true;throw e;}},disableLiveAudio(){video.muted=true;},getStream:()=>stream,dispose(){useClassic();photo.remove();video.remove();}});
+ return Object.freeze({setPoster(url){if(poster&&typeof url==='string'&&url.startsWith('https://'))poster.src=url;},attachStream,useClassic,usePhoto,async enableLiveAudio(){if(!stream?.getAudioTracks().some(t=>t.readyState==='live'))throw Error('Anam audio track missing');video.muted=false;try{await video.play();}catch(e){video.muted=true;throw e;}},disableLiveAudio(){video.muted=true;},getStream:()=>stream,dispose(){useClassic();photo.remove();video.remove();}});
 }
 export function installKostyaStudio({stage,classic,card,start,end,status,onAudioRoute=()=>{},compact=false,russian=false,adminModule=null}) {
- const view=createStudioView(stage,classic),key='webilang.kostya.studio.background.v1';
+ const view=createStudioView(stage,classic,{compact,russian}),key='webilang.kostya.studio.background.v1';
  const bar=document.createElement('div');bar.className='studio-header';
  bar.innerHTML='<div><small>WEBILANG STUDIO · PILOT</small><strong>Kostya <span>· AI Tutor</span></strong></div><div class="studio-head-actions"><span class="studio-mode">Photo preview · voice only</span><button type="button" class="studio-switch" aria-pressed="false">Classic 3D</button><button type="button" class="studio-switch studio-realistic" hidden aria-pressed="false">Realistic Kostya</button><button type="button" class="studio-expand" aria-label="Toggle fullscreen">⛶</button></div>';
  stage.before(bar);
@@ -53,7 +54,7 @@ export function installKostyaStudio({stage,classic,card,start,end,status,onAudio
  toggle.onclick=()=>{if(selected||provider){stopRealistic('Classic 3D selected.');return;}if(compact)engine.showClassic();else if(engine.mode==='classic')engine.showPhoto();else engine.showClassic();syncButtons();};
  realistic.onclick=()=>{if(selected||provider){stopRealistic('Classic 3D selected.');return;}if(sessionActive||!liveModule)return;selected=true;if(!compact)engine.showPhoto();liveNote.textContent='Realistic mode selected. Start conversation to send only Kostya’s Qwen speech to Anam. Uses Anam minutes; stops after 75 seconds.';syncButtons();};
  engine.showPhoto();syncButtons();
- if(compact&&adminModule){liveNote.hidden=false;readyNote();}else void import('./live-anam-session.js?v=3').then(async m=>{if(await m.isAnamAdmin()){liveModule=m;realistic.hidden=false;liveNote.hidden=false;liveNote.textContent='Private pilot: select Realistic Kostya before starting a conversation. Tutor speech only; 75-second limit.';syncButtons();}}).catch(()=>{});
+ if(compact&&adminModule){liveNote.hidden=false;readyNote();void adminModule.getAnamPilotPoster().then(url=>view.setPoster(url)).catch(()=>{});}else void import('./live-anam-session.js?v=4').then(async m=>{if(await m.isAnamAdmin()){liveModule=m;realistic.hidden=false;liveNote.hidden=false;liveNote.textContent='Private pilot: select Realistic Kostya before starting a conversation. Tutor speech only; 75-second limit.';syncButtons();}}).catch(()=>{});
  const onHidden=()=>{if(document.hidden&&provider)stopRealistic('Realistic pilot stopped when the page was hidden. Classic 3D remains available.');};
  let hiddenWatch=0;const checkFrame=()=>{if(!compact||!provider)return;try{const f=window.frameElement;if(f){const r=f.getBoundingClientRect();if(!f.isConnected||r.width<10||r.height<10||!f.getClientRects().length||getComputedStyle(f).visibility==='hidden')stopRealistic('Realistic mode stopped when Ask Kostya was hidden.');}}catch{}};
  if(compact)hiddenWatch=setInterval(checkFrame,500);
