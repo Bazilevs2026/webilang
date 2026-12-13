@@ -754,7 +754,7 @@ function wlQwenHandleEvent(m,channel){
      void wlSendStudentMemory();
      if(interviewScenario==='kostya_teacher')void wlSendKostyaCharacter();
    }
-  rtMessage(genderInterview?'Qwen '+avatarName()+' ready · Ask your first interview question.':'Qwen Kostya ready · Speak when ready.');return true;
+  rtMessage(genderInterview?'Qwen '+avatarName()+' ready · Ask your first interview question.':'Qwen Kostya ready · Speak when ready.');if(wlStudio?.usesProviderAudio()&&channel.readyState==='open'){try{channel.send(JSON.stringify({type:'response.create',response:{instructions:'Greet the learner briefly in natural English, then listen.'}}));}catch(e){rtMessage('Greeting failed: '+e.message);}}return true;
  }
  return false;
 }
@@ -822,6 +822,7 @@ rtStart.onclick=async()=>{
    // No outgoing audio is connected to speakers, avoiding feedback.
    if(!rtSoundContext){const AC=window.AudioContext||window.webkitAudioContext;if(AC)rtSoundContext=new AC();}
    if(rtSoundContext?.state==='suspended')rtSoundContext.resume().catch(()=>{});
+   if(wlStudio&&!rtcAudioCtx){const AC=window.AudioContext||window.webkitAudioContext;if(AC){try{rtcAudioCtx=new AC({sampleRate:24000});}catch{rtcAudioCtx=new AC();}if(rtcAudioCtx.state==='suspended')rtcAudioCtx.resume().catch(()=>{});}}
    soundStatus('starting · waiting for remote track');
    rtcPeer=new RTCPeerConnection();
    rtcPeer.onconnectionstatechange=()=>{const s=rtcPeer?.connectionState;if(s==='failed'||s==='disconnected'){rtMessage('Connection '+s+'. End and retry if it does not recover.')}};
@@ -833,7 +834,7 @@ rtStart.onclick=async()=>{
      soundStatus('remote '+e.track.kind+' track received · '+e.track.readyState);
      try{await rtAudio.play();soundStatus('remote audio playback started');}
      catch(err){soundStatus('Safari blocked playback ('+(err?.name||'error')+'). Tap Enable iPhone sound.');}
-     try{rtcAudioCtx=new (window.AudioContext||window.webkitAudioContext)();
+     try{if(!rtcAudioCtx)rtcAudioCtx=new (window.AudioContext||window.webkitAudioContext)();
        const source=rtcAudioCtx.createMediaStreamSource(stream);rtcAnalyser=rtcAudioCtx.createAnalyser();rtcAnalyser.fftSize=512;source.connect(rtcAnalyser);rtAnimateAudio();
        if(qwenMode&&teacherMode&&interviewScenario==='kostya_teacher'&&interviewParams.get('studio')==='1'&&e.track.kind==='audio'&&sessionGeneration===rtcGeneration){wlStudioRemote={context:rtcAudioCtx,stream,source,generation:sessionGeneration};wlAttachStudioRemote();}}catch(err){console.warn('Visual mouth animation unavailable',err)}
    };
@@ -915,7 +916,7 @@ changeAvatar();
 // Opt-in pilot; existing module embeddings and teacher behavior remain unchanged.
 if(teacherMode&&interviewScenario==='kostya_teacher'&&interviewParams.get('studio')==='1'){
  document.body.classList.add('kostya-studio');
- import('./kostya-studio-view.js?v=7').then(({installKostyaStudio})=>{wlStudio=installKostyaStudio({stage:roleStage,classic:host,card:document.getElementById('realtimeCard'),start:rtStart,end:rtEnd,status:rtStatus,onAudioRoute:useAnam=>{rtAudio.muted=useAnam;if(!useAnam&&rtRemoteStream)void rtAudio.play().catch(()=>{});}});wlAttachStudioRemote();}).catch(error=>{document.body.classList.remove('kostya-studio');console.warn('Optional studio unavailable:',error);});
+ import('./kostya-studio-view.js?v=8').then(({installKostyaStudio})=>{wlStudio=installKostyaStudio({stage:roleStage,classic:host,card:document.getElementById('realtimeCard'),start:rtStart,end:rtEnd,status:rtStatus,onAudioRoute:useAnam=>{rtAudio.muted=useAnam;if(!useAnam&&rtRemoteStream)void rtAudio.play().catch(()=>{});}});wlAttachStudioRemote();}).catch(error=>{document.body.classList.remove('kostya-studio');console.warn('Optional studio unavailable:',error);});
 }
 
 </script></body></html>
