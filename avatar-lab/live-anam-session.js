@@ -18,14 +18,14 @@ export async function isAnamAdmin(){
 // and closes a sequence after 600 ms of silence. Qwen's response.done can arrive
 // before WebRTC audio has played, so it is not used as the audio boundary.
 export class LiveAnamProvider extends AnamAvatarProvider {
- constructor(options){super(options);this.onFault=options.onFault||(()=>{});this.hold=false;this.pre=[];this.talking=false;this.quiet=0;this.failed=false;}
+ constructor(options){super(options);this.onFault=options.onFault||(()=>{});this.hold=false;this.pre=[];this.talking=false;this.quiet=0;this.failed=false;this.buffer=[];this.sentSeconds=0;this.onProgress=options.onProgress||(()=>{});}
  async connect(options){
   const stream=await super.connect(options);
   for(let i=0;i<30;i++){if(options.signal.aborted||this.closed)throw Error('Cancelled');if(stream.getAudioTracks().some(t=>t.readyState==='live'))return stream;await new Promise(r=>setTimeout(r,100));}
   throw Error('Anam audio track unavailable.');
  }
  sendAudio(frame){
-  if(this.closed||this.failed||this.hold)return;
+  if(this.closed||this.failed)return;
   try{
    if(frame.sampleRate<16000||frame.sampleRate>48000)throw Error('Unsupported live audio sample rate');
    let energy=0;for(const x of frame.pcm)energy+=(x/32768)**2;
@@ -33,13 +33,15 @@ export class LiveAnamProvider extends AnamAvatarProvider {
    const ms=frame.pcm.length*1000/frame.sampleRate;
    if(!this.talking){
     if(!voiced){this.pre.push(frame);while(this.pre.length>5)this.pre.shift();return;}
-    this.talking=true;this.quiet=0;const frames=this.pre;this.pre=[];for(const f of frames)super.sendAudio(f);
+    this.talking=true;this.quiet=0;const frames=this.pre;this.pre=[];for(const f of frames)this.enqueue(f);
    }
-   super.sendAudio(frame);this.quiet=voiced?0:this.quiet+ms;
-   if(this.quiet>=600){this.finish();this.talking=false;this.quiet=0;}
+   this.enqueue(frame);this.quiet=voiced?0:this.quiet+ms;
+   if(this.quiet>=600){this.flush();this.finish();this.talking=false;this.quiet=0;}
   }catch(e){this.failed=true;this.onFault(e?.message||'Live audio transfer failed.');}
  }
+ enqueue(frame){const n=Math.round(frame.pcm.length*24000/frame.sampleRate);for(let i=0;i<n;i++){const j=i*frame.sampleRate/24000,k=Math.floor(j),r=j-k;this.buffer.push(Math.round(frame.pcm[k]*(1-r)+(frame.pcm[Math.min(k+1,frame.pcm.length-1)]||0)*r));}while(this.buffer.length>=2400)this.flush(2400);}
+ flush(n=this.buffer.length){if(!n)return;const pcm=Int16Array.from(this.buffer.splice(0,n));super.sendAudio({pcm,channels:1,format:'pcm_s16le',sampleRate:24000});this.sentSeconds+=pcm.length/24000;this.onProgress(this.sentSeconds);}
  setListening(value){this.hold=!!value;}
- interrupt(){this.pre=[];this.talking=false;this.quiet=0;try{const result=this.client?.interruptPersona?.();Promise.resolve(result).catch(()=>{});this.finish();}catch(e){if(!this.closed&&!this.failed){this.failed=true;this.onFault(e?.message||'Avatar interruption failed.');}}}
- async disconnect(){this.pre=[];this.hold=true;this.talking=false;await super.disconnect();}
+ interrupt(){this.pre=[];this.buffer=[];this.talking=false;this.quiet=0;try{const result=this.client?.interruptPersona?.();Promise.resolve(result).catch(()=>{});this.finish();}catch(e){if(!this.closed&&!this.failed){this.failed=true;this.onFault(e?.message||'Avatar interruption failed.');}}}
+ async disconnect(){this.pre=[];this.buffer=[];this.hold=true;this.talking=false;await super.disconnect();}
 }
