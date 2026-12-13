@@ -11,6 +11,13 @@ export async function getAnamPilotToken(signal){
  const d=await r.json();if(!r.ok||!d.sessionToken)throw Error(d.error||'Anam session unavailable.');
  return d.sessionToken;
 }
+export async function getAnamPilotPoster(){
+ const {data}=await getAuth().auth.getSession();
+ if(!data.session?.access_token)return null;
+ const r=await fetch('/api/managed-avatar-session',{method:'GET',headers:{Authorization:'Bearer '+data.session.access_token},cache:'no-store'});
+ if(!r.ok)return null;
+ const d=await r.json();return typeof d.imageUrl==='string'&&d.imageUrl.startsWith('https://')?d.imageUrl:null;
+}
 export async function isAnamAdmin(){
  try{const a=getAuth();const {data:{user}}=await a.auth.getUser();if(!user)return false;const {data,error}=await a.from('webilang_admins').select('user_id').eq('user_id',user.id).maybeSingle();return !error&&!!data;}catch{return false;}
 }
