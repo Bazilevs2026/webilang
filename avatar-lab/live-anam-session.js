@@ -14,7 +14,7 @@ export async function getAnamPilotToken(signal){
 export async function isAnamAdmin(){
  try{const a=getAuth();const {data:{user}}=await a.auth.getUser();if(!user)return false;const {data,error}=await a.from('webilang_admins').select('user_id').eq('user_id',user.id).maybeSingle();return !error&&!!data;}catch{return false;}
 }
-// A bounded speech gate preserves 100 ms of preroll, avoids continuous idle PCM,
+// A bounded speech gate preserves 40 ms of preroll, avoids continuous idle PCM,
 // and closes a sequence after 600 ms of silence. Qwen's response.done can arrive
 // before WebRTC audio has played, so it is not used as the audio boundary.
 export class LiveAnamProvider extends AnamAvatarProvider {
@@ -32,14 +32,14 @@ export class LiveAnamProvider extends AnamAvatarProvider {
    const voiced=Math.sqrt(energy/frame.pcm.length)>=.003;
    const ms=frame.pcm.length*1000/frame.sampleRate;
    if(!this.talking){
-    if(!voiced){this.pre.push(frame);while(this.pre.length>5)this.pre.shift();return;}
+    if(!voiced){this.pre.push(frame);while(this.pre.length>2)this.pre.shift();return;}
     this.talking=true;this.quiet=0;const frames=this.pre;this.pre=[];for(const f of frames)this.enqueue(f);
    }
    this.enqueue(frame);this.quiet=voiced?0:this.quiet+ms;
    if(this.quiet>=600){this.flush();this.finish();this.talking=false;this.quiet=0;}
   }catch(e){this.failed=true;this.onFault(e?.message||'Live audio transfer failed.');}
  }
- enqueue(frame){const n=Math.round(frame.pcm.length*24000/frame.sampleRate);for(let i=0;i<n;i++){const j=i*frame.sampleRate/24000,k=Math.floor(j),r=j-k;this.buffer.push(Math.round(frame.pcm[k]*(1-r)+(frame.pcm[Math.min(k+1,frame.pcm.length-1)]||0)*r));}while(this.buffer.length>=2400)this.flush(2400);}
+ enqueue(frame){const n=Math.round(frame.pcm.length*24000/frame.sampleRate);for(let i=0;i<n;i++){const j=i*frame.sampleRate/24000,k=Math.floor(j),r=j-k;this.buffer.push(Math.round(frame.pcm[k]*(1-r)+(frame.pcm[Math.min(k+1,frame.pcm.length-1)]||0)*r));}while(this.buffer.length>=960)this.flush(960);}
  flush(n=this.buffer.length){if(!n)return;const pcm=Int16Array.from(this.buffer.splice(0,n));super.sendAudio({pcm,channels:1,format:'pcm_s16le',sampleRate:24000});this.sentSeconds+=pcm.length/24000;this.onProgress(this.sentSeconds);}
  setListening(value){this.hold=!!value;}
  interrupt(){this.pre=[];this.buffer=[];this.talking=false;this.quiet=0;try{const result=this.client?.interruptPersona?.();Promise.resolve(result).catch(()=>{});this.finish();}catch(e){if(!this.closed&&!this.failed){this.failed=true;this.onFault(e?.message||'Avatar interruption failed.');}}}
