@@ -81,5 +81,5 @@
  el('wlSaveLessonMemory').onclick=async()=>{const p=selected(),text=el('wlPreviousLesson').value.trim();if(!p||busy||!loaded||!text||!confirm('Save this agreed learning note for future lessons with this student?'))return;busy=true;render();const g=generation;const ok=await write(p.key,p.name,p.manual?p.note:rows.get(p.key)?.note||'',text);if(g===generation){busy=false;note(ok?'Saved for the next lesson.':'Could not save lesson memory.');render();}};
  el('wlDeleteLessonMemory').onclick=async()=>{const p=selected();if(!p||busy||!confirm('Delete this saved classroom lesson note?'))return;const ok=p.manual?await write(p.key,p.name,p.note,''):await erase(p.key);if(ok){el('wlPreviousLesson').value='';window.classroomKostya?.forgetLearnerContext?.();}note(ok?'Lesson note deleted.':'Could not delete the lesson note.');};
  el('wlStopRecognition').onclick=()=>{setClaim(null);if(channel)Promise.resolve().then(()=>channel.broadcastMessage(TYPE,{claim:''})).catch(()=>{});};
- window.classroomLearnerMemory={setClaim,sync,reset,context,manualProfiles,saveManual,deleteManual};
+ window.classroomLearnerMemory={setClaim,sync,reset,context,manualProfiles,saveManual,deleteManual,speakerName:id=>{const p=verified.get(id);return host()&&p&&Date.now()-p.seen<25000&&peer(id)?p.name:'';}};
 })();
