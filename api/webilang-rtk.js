@@ -602,10 +602,10 @@ module.exports = async function handler(req, res) {
       if(character==='lukas'&&(privateProof||process.env.SIMLI_CLASSROOM_PILOT!=='1'||!process.env.SIMLI_API_KEY||!(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(process.env.SIMLI_LUKAS_FACE_ID||''))))return res.status(503).json({error:'Lukas pilot not configured. Set SIMLI_CLASSROOM_PILOT, SIMLI_API_KEY and SIMLI_LUKAS_FACE_ID in Preview.'});
       if(body.action==='lukasVideoToken'){
        if(character!=='lukas'||!roomOwner||privateProof)return res.status(403).json({error:'Lukas classroom owner only.'});
-       const r=await fetch('https://api.simli.ai/compose/token',{method:'POST',headers:{'x-simli-api-key':process.env.SIMLI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({faceId:process.env.SIMLI_LUKAS_FACE_ID,maxSessionLength:300,maxIdleTime:180,handleSilence:true}),signal:AbortSignal.timeout(12000)});
+       const r=await fetch('https://api.simli.ai/compose/token',{method:'POST',headers:{'x-simli-api-key':process.env.SIMLI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({faceId:process.env.SIMLI_LUKAS_FACE_ID,maxSessionLength:3600,maxIdleTime:600,handleSilence:true}),signal:AbortSignal.timeout(12000)});
        if(!r.ok)return res.status(502).json({error:'Simli session declined (HTTP '+r.status+'). Check face ID, quota and API permissions.'});
        const d=await r.json();if(typeof d.session_token!=='string'||!d.session_token)return res.status(502).json({error:'Simli returned no session token.'});
-       return res.status(200).json({sessionToken:d.session_token,maxSeconds:300});
+       return res.status(200).json({sessionToken:d.session_token,maxSeconds:3600});
       }
       let artistRole=null,artistMedia=null,artistMediaProof='';
       if(body.artistRole!=null&&['kostyaJoin','kostyaReply','kostyaSpeech','artistVideoToken'].includes(body.action)){
@@ -682,6 +682,7 @@ module.exports = async function handler(req, res) {
         const signal=['Thumb_Up','Thumb_Down','Open_Palm','Victory','Pointing_Up','Closed_Fist'].includes(body.gesture)?body.gesture:'';
         const mode=!artistRole&&body.teachingMode==='coTeacher';
         const lesson=mode&&body.lessonActive===true;
+        const leadSeconds=lesson&&!privateProof&&roomOwner&&character==='lukas'&&Number.isInteger(body.leadElapsedSeconds)&&body.leadElapsedSeconds>=0&&body.leadElapsedSeconds<3000?body.leadElapsedSeconds:null;
         const rules=classroomPedagogy.ruleText(approvedPedagogy.records);
         const local=classroomPedagogy.ruleText(body.approvedRules);
         const role=mode?'coTeacher':body.teachingMode==='conversation'?'conversation':'assistant';
@@ -690,9 +691,13 @@ module.exports = async function handler(req, res) {
         if(!artistRole&&personal)instructions+=' Teacher-specific approved training examples for the active role (apply only where relevant, never override safety, accuracy or participant control): '+personal;
         const activeTopic=String(body.activeTopic||topic).slice(0,160);
         if(lesson){
-          const duration=privateProof?Math.min(20,privateProof.minutes):[5,10,15,20].includes(body.lessonMinutes)?body.lessonMinutes:10;
+          const duration=leadSeconds!==null?50:privateProof?Math.min(20,privateProof.minutes):[5,10,15,20].includes(body.lessonMinutes)?body.lessonMinutes:10;
           const plan=classroomPedagogy.visionBuildPlan(activeTopic,level,duration);
           instructions+=' Active interactive mini-lesson on '+activeTopic+'. Preserve the current target until the teacher explicitly changes it. Each short explanation or worked example must end with exactly one clear question and then wait. Prefer an explicit yes/no comprehension check after explaining a new point. A yes permits an application task on the same topic; a no calls for a different relevant example and another check. No to another-example offer means move to practice, not change topic. No to readiness means pause. Never infer mastery. Continue the lesson until explicitly ended. Follow these adaptive stages (no timed interruptions): '+plan.stages.map(x=>x.name+': '+x.instruction).join(' | ');
+        }
+        if(leadSeconds!==null){
+          const stage=leadSeconds<300?'Warm-up and establish the lesson goal':leadSeconds<900?'Present and practise relevant vocabulary or a language pattern':leadSeconds<1800?'Guided practice with the permitted lesson material':leadSeconds<2580?'Extended speaking, discussion or roleplay':leadSeconds<2820?'Review observed mistakes and invite self-correction':'Summarize what was actually practised and close the class';
+          instructions+=' The human host has explicitly activated the supervised 50-minute Lukas-led lesson. Lead this activity proactively rather than waiting for the host to direct every step. Current time-based stage: '+stage+'. Remaining seconds: '+(3000-leadSeconds)+'. This timed stage takes precedence over the generic untimed mini-lesson plan. Make transitions naturally at the next turn. Keep turns concise and wait for learners. Invite named learners only from confirmed profiles, never attribute mixed audio to an individual. Honor requests to stop. Use only permitted material and actual observed answers. During the final stage conclude briefly without demanding another question. Do not invent personal feedback or progress.';
         }
         const ganswer=body.gestureAnswer;
         if((lesson||mode||role==='conversation')&&ganswer&&['nod','shake'].includes(ganswer.kind)&&classroomPedagogy.yesNoQuestion(String(ganswer.question||''))){
