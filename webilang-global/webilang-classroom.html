@@ -540,7 +540,7 @@ function rtkTokenReason(e){
 }
 function rtkTokenError(e){return !!rtkTokenReason(e)||/ERR0004|invalid auth token|participant authentication token is invalid/i.test(String(e?.message||e||''))||['0004','4','ERR0004'].includes(String(e?.code||''));}
 async function initClassroomClient(n){
- const init=()=>window.RealtimeKitClient.init({authToken:token,defaults:{audio:true,video:!privateAI,viewMode:'MANUAL'}});
+ const init=()=>window.RealtimeKitClient.init({authToken:token,defaults:{audio:true,video:!privateAI,viewMode:'MANUAL',mediaConfiguration:{audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}}}});
  let reason='';const onError=event=>{const r=rtkTokenReason(event);if(r)reason=r;};window.addEventListener('ClientError',onError);
  try{
   try{return await init();}catch(e){
