@@ -21,7 +21,12 @@
 <div id="voiceNew" hidden><label>Voice sample (WAV, mono PCM 16-bit, 5–30 seconds)<input id="voiceFile" type="file" accept=".wav,audio/wav,audio/x-wav"></label><label>Recording language<select id="voiceLanguage"><option value="ru" selected>Russian</option><option value="en">English</option><option value="auto">Auto-detect</option></select></label>
 <label style="display:flex;align-items:flex-start;gap:8px;font-weight:500"><input id="voiceConsent" type="checkbox" style="width:auto;margin:4px 0"> I have the speaker’s permission to clone and synthesize their voice for educational AI simulations, including English. The sample will be sent to Alibaba Cloud.</label><button type="button" id="voiceClone" disabled>Clone voice with Qwen</button></div>
 <div id="voiceExisting" hidden><label>Saved Qwen voice<select id="voiceId"></select></label><p class="hint">Voice ID: <code id="voiceIdText" style="overflow-wrap:anywhere"></code></p><label>English preview text<textarea id="voiceText" maxlength="500" rows="3">Hello! Welcome to my studio. Art is a way of looking at the world differently. Let's talk about my paintings and what you see in them.</textarea></label>
-<div class="studio-tools"><button type="button" id="voicePreview">Preview in English</button><button type="button" id="voiceCopy" class="secondary">Copy Voice ID</button><button type="button" id="voiceDelete" class="secondary">Delete cloned voice</button></div><audio id="voicePlayer" controls preload="none" style="width:100%" hidden></audio><p class="hint">The voice is stored by Qwen; Webilang does not store the uploaded sample. Classroom and Simli playback are not changed by this preview.</p></div></div>
+<div class="studio-tools"><button type="button" id="voicePreview">Preview in English</button><button type="button" id="voiceCopy" class="secondary">Copy Voice ID</button><button type="button" id="voiceDelete" class="secondary">Delete cloned voice</button></div><audio id="voicePlayer" controls preload="none" style="width:100%" hidden></audio><p class="hint">The voice is stored by Qwen; Webilang does not store the uploaded sample.</p>
+<div style="margin-top:16px;border-top:1px solid #d5e0d4;padding-top:14px"><h4 style="margin:0 0 8px">Realistic avatar · Simli</h4>
+<label>Simli Face ID<input id="artistSimliFace" type="text" maxlength="36" placeholder="Paste the Face ID from Simli Studio" autocomplete="off"></label>
+<p class="hint">The selected Qwen voice will animate this existing face in Classroom. The pairing is saved on this browser for your Webilang account. Initial pilot: five minutes of video per invitation.</p>
+<label style="display:flex;align-items:flex-start;gap:8px;font-weight:500"><input id="artistSimliConsent" type="checkbox" style="width:auto;margin:4px 0"> I have permission to use this face and cloned voice together in disclosed educational AI simulations.</label>
+<div class="studio-tools"><button type="button" id="artistSimliSave">Save face &amp; voice</button><button type="button" id="artistSimliClear" class="secondary">Remove pairing</button></div><p id="artistSimliStatus" class="hint" role="status"></p></div></div></div>
 </details><form id="research" style="margin-top:16px">
 <div class="grid"><div><label>Artist<select id="artist" disabled></select></label><button type="button" class="secondary" id="editArtistQuick" disabled style="font-size:13px;padding:7px 12px;margin:0 0 8px">Edit artist / portrait</button> <button type="button" class="secondary" id="addArtistQuick" disabled style="font-size:13px;padding:7px 12px;margin:0 0 8px">+ Add artist</button></div><label>Artwork<select id="artwork" disabled></select></label></div><div class="grid"><div><a id="artworkSource" class="hint" target="_blank" rel="noopener noreferrer" hidden>Artwork source</a> <a id="artworkImageLink" class="hint" target="_blank" rel="noopener noreferrer" hidden>Open artwork image</a></div><label>Answer language<select id="language"><option value="en">English</option><option value="ru">Русский</option></select></label></div>
 <label>Search mode<select id="mode"><option value="quick" selected>Quick research · focused search</option><option value="deep">Deep research · extended source analysis</option></select></label>
@@ -83,7 +88,7 @@ function voiceClearAudio(){const player=el('voicePlayer');player.pause();player.
 function voiceSyncArtist(){
  const a=catalogReady?chosenArtist():null,id=a?.id||'';
  el('voiceArtist').textContent=a?.name||'—';
- if(id!==voiceArtistId){voiceArtistId=id;++voiceEpoch;voiceRows=[];voiceLoaded=false;el('voiceFile').value='';el('voiceConsent').checked=false;el('voiceText').value=voiceDefaultText;voiceClearAudio();voiceMessage(id?'Load saved voice, then upload an authorized sample if no voice exists.':'Choose an artist in your saved catalog.');}
+ if(id!==voiceArtistId){voiceArtistId=id;++voiceEpoch;voiceRows=[];voiceLoaded=false;el('voiceFile').value='';el('voiceConsent').checked=false;el('voiceText').value=voiceDefaultText;voiceClearAudio();artistPairLoad();voiceMessage(id?'Load saved voice, then upload an authorized sample if no voice exists.':'Choose an artist in your saved catalog.');}
  voiceRender();
 }
 function voiceRender(){
@@ -93,9 +98,9 @@ function voiceRender(){
  el('voiceExisting').hidden=!voiceLoaded||!voiceRows.length;
  el('voiceClone').disabled=!enabled||!voiceLoaded||!!voiceRows.length||!el('voiceFile').files?.[0]||!el('voiceConsent').checked;
  for(const id of ['voiceFile','voiceLanguage','voiceConsent','voiceId','voiceText','voicePreview','voiceCopy','voiceDelete'])el(id).disabled=!enabled;
- el('voiceIdText').textContent=el('voiceId').value||'';
+ el('voiceIdText').textContent=el('voiceId').value||'';artistPairRender();
 }
-function voiceSetRows(rows){voiceRows=Array.isArray(rows)?rows:[];voiceLoaded=true;const select=el('voiceId');select.replaceChildren();for(const v of voiceRows){const o=document.createElement('option');o.value=v.id;o.textContent=(v.status||'Saved voice')+' · '+v.id;select.append(o);}voiceRender();}
+function voiceSetRows(rows){voiceRows=Array.isArray(rows)?rows:[];voiceLoaded=true;const select=el('voiceId');select.replaceChildren();for(const v of voiceRows){const o=document.createElement('option');o.value=v.id;o.textContent=(v.status||'Saved voice')+' · '+v.id;select.append(o);}const pair=artistPairRead();if(pair&&voiceRows.some(v=>v.id===pair.voiceId))select.value=pair.voiceId;voiceRender();}
 async function voiceRequest(action,artistId,extra={}){
  const {data,error}=await client.auth.getSession();if(error||!data.session?.access_token)throw Error('Session expired. Sign in again.');
  const r=await fetch('/api/qwen-artist-voice',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({action,artistId,...extra}),signal:AbortSignal.timeout(115000)});
@@ -122,6 +127,14 @@ el('voiceClone').onclick=()=>void voiceRun('clone');
 el('voicePreview').onclick=()=>void voiceRun('preview',{voiceId:el('voiceId').value,text:el('voiceText').value.trim()});
 el('voiceCopy').onclick=async()=>{try{await navigator.clipboard.writeText(el('voiceId').value);voiceMessage('Voice ID copied.');}catch{voiceMessage('Select and copy the displayed Voice ID.');}};
 el('voiceDelete').onclick=()=>{if(confirm('Permanently delete this artist’s cloned voice from Qwen? This may break any future integration using its Voice ID.'))void voiceRun('delete',{voiceId:el('voiceId').value,confirm:true});};
+const artistFacePattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function artistPairKey(){return 'webilang.artist.media.v1:'+adminId+':'+voiceArtistId;}
+function artistPairRead(){try{const p=JSON.parse(localStorage.getItem(artistPairKey())||'null');return p&&artistFacePattern.test(p.faceId)&&typeof p.voiceId==='string'?p:null;}catch{return null;}}
+function artistPairLoad(){const p=artistPairRead();el('artistSimliFace').value=p?.faceId||(voiceArtistId==='muratov'?'6d083711-3d51-4bc1-badf-6476b0402e0b':'');el('artistSimliConsent').checked=!!p;el('artistSimliStatus').textContent=p?'Pairing saved on this browser.':voiceArtistId==='muratov'?'Damir’s existing Face ID is prefilled. Confirm and save.':'Paste an existing Simli Face ID.';}
+function artistPairRender(){const enabled=!!voiceArtistId&&catalogReady&&voiceLoaded&&!!voiceRows.length&&!voiceBusy;for(const id of ['artistSimliFace','artistSimliConsent','artistSimliSave','artistSimliClear'])el(id).disabled=!enabled;el('artistSimliSave').disabled||=!artistFacePattern.test(el('artistSimliFace').value.trim())||!el('artistSimliConsent').checked||!el('voiceId').value;}
+el('artistSimliFace').oninput=artistPairRender;el('artistSimliConsent').onchange=artistPairRender;
+el('artistSimliSave').onclick=()=>{try{const faceId=el('artistSimliFace').value.trim(),voiceId=el('voiceId').value;if(!artistFacePattern.test(faceId)||!voiceRows.some(v=>v.id===voiceId)||!el('artistSimliConsent').checked)throw Error('Select a voice and confirm permission.');localStorage.setItem(artistPairKey(),JSON.stringify({faceId,voiceId}));el('artistSimliStatus').textContent='Saved! Invite this artist in Classroom from this browser.';}catch(e){el('artistSimliStatus').textContent=e.message||'Unable to save pairing.';}};
+el('artistSimliClear').onclick=()=>{try{localStorage.removeItem(artistPairKey());artistPairLoad();artistPairRender();el('artistSimliStatus').textContent='Pairing removed. Existing face and voice are not deleted.';}catch{el('artistSimliStatus').textContent='Unable to remove pairing.';}};
 window.addEventListener('pagehide',voiceClearAudio);
 init();
 </script></body></html>
