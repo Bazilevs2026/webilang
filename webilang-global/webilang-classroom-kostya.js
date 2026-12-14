@@ -10,7 +10,7 @@
  let artistAnalyser=null,artistSamples=null,lukasConnect=null;
  function artistSpeechEnergy(){if(!artistAnalyser||!artistSamples)return undefined;if(phase!=='speaking')return 0;try{artistAnalyser.getFloatTimeDomainData(artistSamples);let sum=0;for(const x of artistSamples)sum+=x*x;const rms=Math.sqrt(sum/artistSamples.length);return Math.max(0,Math.min(1,(rms-.012)*8));}catch{return undefined;}}
  let screenTrack=null,screenPreview=null,studentScreenId='',studentScreenKey='',visualReceipt=null;
- function clearScreen(){if(screenPreview){screenPreview.pause();screenPreview.srcObject=null;}screenPreview=null;screenTrack=null;studentScreenId='';studentScreenKey='';visualReceipt=null;el('chazScreenConsent').checked=false;el('chazScreenStatus').textContent='';}
+ function clearScreen(resetConsent=true){if(screenPreview){screenPreview.pause();screenPreview.srcObject=null;}screenPreview=null;screenTrack=null;studentScreenId='';studentScreenKey='';visualReceipt=null;if(resetConsent)el('chazScreenConsent').checked=false;el('chazScreenStatus').textContent='';}
  function drawingCanvas(){try{if(privateAI||!host()||!botJoined()||!window.classroomMaterials?.materialReady?.())return null;const state=window.classroomMaterials.viewState(),view=window.classroomMaterials.moduleView();if(state.page!=='art-lab'||view?.privateView||view?.id!=='p7')return null;const frame=el('lessonFrame'),c=frame.contentDocument.getElementById('paint');if(!c||!view.roots.some(r=>r.contains(c)))return null;const b=c.getBoundingClientRect(),w=frame.contentWindow;if(b.width<=0||b.height<=0||b.bottom<=0||b.right<=0||b.top>=w.innerHeight||b.left>=w.innerWidth||w.getComputedStyle(c).visibility!=='visible')return null;return c;}catch{return null;}}
  function studentScreen(){
   if(privateAI||!host()||!botJoined())return null;
@@ -32,15 +32,27 @@
    return {screenImage,screenConsent:true,screenSource:'student-live-module',screenModule:peer.module};
   }catch{return {};}
  }
- function syncScreen(){const remote=studentScreen();if(remote){
+ function syncScreen(){const consent=el('chazScreenConsent');
+ if(privateAI||!host()||!botJoined()){clearScreen();consent.disabled=true;return;}
+ consent.disabled=false;
+ const remote=studentScreen();if(remote){
   if(studentScreenKey!==remote.key){clearScreen();studentScreenId=remote.peer.id;studentScreenKey=remote.key;}
-  const consent=el('chazScreenConsent');consent.disabled=false;
-  const ready=!!studentScreenContext().screenImage;
+  const ready=remote.allowed&&consent.checked&&!!studentScreenContext().screenImage;
   el('chazScreenStatus').textContent=!remote.allowed?'Student is presenting. Ask them to open Materials and enable AI access. Your permission can be set now.':!consent.checked?'Student has allowed AI access. Tick this checkbox to enable vision.':!ready?'AI vision enabled · waiting for a fresh student image.':visualReceipt?.key===remote.key&&Date.now()-visualReceipt.at<15000?'AI received the student’s image on the last reply.':'AI vision ready · '+remote.peer.name+' · '+remote.peer.module;
   return;
  }
  if(studentScreenId)clearScreen();
- const t=api?.self?.screenShareEnabled===true?api.self.screenShareTracks?.video:null;const live=!!bot&&host()&&t?.readyState==='live',drawing=!!drawingCanvas();const consent=el('chazScreenConsent');consent.disabled=!live&&!drawing;if(screenTrack&&screenTrack!==t){clearScreen();}if(!live&&!drawing){clearScreen();return;}if(live&&!screenTrack){screenTrack=t;el('chazScreenStatus').textContent='Screen sharing active';}if(drawing&&!live)el('chazScreenStatus').textContent=consent.checked?'AI drawing vision enabled · current artwork sent per reply.':'Drawing available · enable visual access.';if(live&&consent.checked&&!screenPreview){const v=document.createElement('video');v.muted=true;v.playsInline=true;v.srcObject=new MediaStream([t]);screenPreview=v;v.play().catch(()=>{});}}
+ const t=api?.self?.screenShareEnabled===true?api.self.screenShareTracks?.video:null;
+ const live=t?.readyState==='live',drawing=!!drawingCanvas();
+ // Keep advance permission when a source becomes available, but reset after
+ // an existing screen share ends or changes, so a different source isn't exposed.
+ if(screenTrack&&screenTrack!==t)clearScreen();
+ if(!live&&!drawing){clearScreen(false);el('chazScreenStatus').textContent=consent.checked?'AI vision enabled · waiting for your shared screen. No image is sent yet.':'You can enable AI vision now, then start Share screen.';return;}
+ if(live&&!screenTrack)screenTrack=t;
+ if(live&&consent.checked&&!screenPreview){const v=document.createElement('video');v.muted=true;v.defaultMuted=true;v.playsInline=true;v.srcObject=new MediaStream([t]);screenPreview=v;v.play().catch(()=>{});}
+ if(live)el('chazScreenStatus').textContent=!consent.checked?'Screen sharing active · tick to enable AI vision.':screenPreview?.readyState>=2&&screenPreview.videoWidth&&!t.muted?'AI vision ready · shared screen image sent with each reply.':'AI vision enabled · waiting for the first screen frame.';
+ else el('chazScreenStatus').textContent=consent.checked?'AI drawing vision enabled · current artwork sent per reply.':'Drawing available · enable visual access.';
+ }
  function drawingContext(){if(!el('chazScreenConsent').checked)return {};const source=drawingCanvas();if(!source)return {};try{const c=document.createElement('canvas'),scale=Math.min(1,1280/Math.max(source.width,source.height));c.width=Math.max(1,Math.round(source.width*scale));c.height=Math.max(1,Math.round(source.height*scale));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(source,0,0,c.width,c.height);let screenImage=c.toDataURL('image/jpeg',.9);if(screenImage.length>750000)screenImage=c.toDataURL('image/jpeg',.6);if(screenImage.length>750000||!screenImage.startsWith('data:image/jpeg;base64,'))return {};el('chazScreenStatus').textContent='Current Art Lab drawing prepared for this reply.';return {screenImage,screenConsent:true,screenSource:'art-lab-drawing'};}catch{return {};}}
  el('chazScreenConsent').onchange=()=>{if(!el('chazScreenConsent').checked&&screenPreview){screenPreview.pause();screenPreview.srcObject=null;screenPreview=null;}syncScreen();};
  function screenContext(){if(studentScreenId||studentScreen())return studentScreenContext();const drawing=drawingContext();if(drawing.screenImage)return drawing;const v=screenPreview,t=screenTrack;if(!host()||!botJoined()||!el('chazScreenConsent').checked||!api.self.screenShareEnabled||api.self.screenShareTracks?.video!==t||t?.readyState!=='live'||t.muted||!v||v.readyState<2||!v.videoWidth)return {};try{const canvas=document.createElement('canvas'),scale=Math.min(1,1920/Math.max(v.videoWidth,v.videoHeight));canvas.width=Math.max(1,Math.round(v.videoWidth*scale));canvas.height=Math.max(1,Math.round(v.videoHeight*scale));canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height);let screenImage=canvas.toDataURL('image/jpeg',.82);if(screenImage.length>750000)screenImage=canvas.toDataURL('image/jpeg',.56);if(screenImage.length>750000){el('chazScreenStatus').textContent='Screen image too large; try a smaller window.';return {};}el('chazScreenStatus').textContent='Current shared-screen image prepared for this turn.';return {screenImage,screenConsent:true};}catch{return {};}}
