@@ -19,6 +19,8 @@ const ACTIVITIES = Object.freeze({
 });
 const INVITE_SECONDS = 24 * 60 * 60;
 const PARTICIPANT_SECONDS = 8 * 60 * 60;
+// Allow a small server/provider clock skew while keeping all existing expiry limits.
+function participantWindow(expiresMs){return {not_before:new Date(Date.now()-120000).toISOString(),expires_on:new Date(expiresMs).toISOString()};}
 const b64u = s => Buffer.from(s).toString('base64url');
 const getSecret = () => process.env.WEBILANG_RTK_HOST_CODE || '';
 
@@ -473,7 +475,7 @@ module.exports = async function handler(req, res) {
        const outline=privatePlan(topic,level,minutes,format,configured.data);
        const [plan,meeting]=await Promise.all([personalisePlan(outline,language),cfPost('/meetings',{title:'Webilang · Private AI lesson',record_on_start:false})]);
        if(!meeting?.id)throw Error('Missing private meeting');
-       const participant=await cfPost('/meetings/'+encodeURIComponent(meeting.id)+'/participants',{name,preset_name:process.env.CF_RTK_PRESET_HOST||'group_call_host',custom_participant_id:crypto.randomUUID(),token:{expires_on:new Date(q.expires*1000).toISOString()}});
+       const participant=await cfPost('/meetings/'+encodeURIComponent(meeting.id)+'/participants',{name,preset_name:process.env.CF_RTK_PRESET_HOST||'group_call_host',custom_participant_id:crypto.randomUUID(),token:participantWindow(q.expires*1000)});
        if(!participant?.token||!participant?.id)throw Error('Missing private participant');
        const proof=aiProof({m:meeting.id,h:participant.id,o:q.owner,s:q.id,e:q.expires,character,language,level,minutes,format,moduleId,topic});
        return res.status(200).json({authToken:participant.token,hostId:participant.id,aiLesson:proof,expiresAt:q.expires*1000,topic,plan,recorded:false,recordingMode:'off',transcript:false});
@@ -538,7 +540,7 @@ module.exports = async function handler(req, res) {
       if(body.action==='kostyaJoin'){
         const participant=await cfPost('/meetings/'+encodeURIComponent(inv.m)+'/participants',{
           name:artistRole?safeName(artistRole.name).slice(0,27)+' (AI simulation)':profile.name+' (AI)',preset_name:process.env.CF_RTK_PRESET_GUEST||'group_call_participant',
-          custom_participant_id:crypto.randomUUID(),token:{expires_on:new Date(privateProof?privateProof.e*1000:Date.now()+60*60*1000).toISOString()}
+          custom_participant_id:crypto.randomUUID(),token:participantWindow(privateProof?privateProof.e*1000:Date.now()+60*60*1000)
         });
         if(!participant?.token||!participant?.id)throw Error('Missing AI participant token');
         return res.status(200).json({authToken:participant.token,participantId:participant.id});
@@ -870,7 +872,7 @@ module.exports = async function handler(req, res) {
       if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
       const resume=verifySigned(body.resume,'resume'),inv=verifySigned(body.invite);
       if(!resume||!inv||resume.o!==teacher.user.id||resume.m!==inv.m||resume.h!==inv.h||resume.i!==crypto.createHash('sha256').update(body.invite).digest('hex')||typeof resume.h!=='string'||! /^[a-zA-Z0-9_-]{1,120}$/.test(resume.h))return res.status(403).json({error:'Classroom recovery link is invalid, expired or belongs to another teacher.'});
-      const participant=await cfPost('/meetings/'+encodeURIComponent(resume.m)+'/participants/'+encodeURIComponent(resume.h)+'/token',{expires_on:new Date(Math.min(resume.e*1000,Date.now()+PARTICIPANT_SECONDS*1000)).toISOString()});
+      const participant=await cfPost('/meetings/'+encodeURIComponent(resume.m)+'/participants/'+encodeURIComponent(resume.h)+'/token',participantWindow(Math.min(resume.e*1000,Date.now()+PARTICIPANT_SECONDS*1000)));
       if(!participant?.token)throw Error('Cloudflare did not issue a replacement teacher token');
       return res.status(200).json({authToken:participant.token,invite:body.invite,hostId:resume.h,resume:body.resume,recorded:[1,2].includes(inv.r),recordingMode:inv.r===2?'manual':inv.r===1?'auto':'off',transcript:inv.t===1||(inv.r===1&&inv.t===undefined)});
     }
@@ -891,7 +893,7 @@ module.exports = async function handler(req, res) {
         name,
         preset_name: process.env.CF_RTK_PRESET_HOST || 'group_call_host',
         custom_participant_id: crypto.randomUUID(),
-        token: { expires_on: new Date(Date.now() + PARTICIPANT_SECONDS * 1000).toISOString() }
+        token: participantWindow(Date.now() + PARTICIPANT_SECONDS * 1000)
       });
       if (!participant?.token) throw new Error('Cloudflare did not issue a participant token');
       if(body.action==='createClassroom'&&typeof participant.id!=='string')throw Error('Cloudflare did not return the teacher participant ID');
@@ -909,7 +911,7 @@ module.exports = async function handler(req, res) {
         name,
         preset_name: process.env.CF_RTK_PRESET_GUEST || 'group_call_participant',
         custom_participant_id: crypto.randomUUID(),
-        token: { expires_on: new Date(Date.now() + PARTICIPANT_SECONDS * 1000).toISOString() }
+        token: participantWindow(Date.now() + PARTICIPANT_SECONDS * 1000)
       });
       if (!participant?.token) throw new Error('Cloudflare did not issue a participant token');
       const learnerClaim=learner&&participant.id?sealLearnerClaim({...learner,m:meetingId,p:participant.id,e:Math.min(invitation.e,Math.floor(Date.now()/1000)+INVITE_SECONDS)}):null;
