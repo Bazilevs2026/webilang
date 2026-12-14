@@ -96,20 +96,20 @@ function voiceRender(){
  el('voiceIdText').textContent=el('voiceId').value||'';
 }
 function voiceSetRows(rows){voiceRows=Array.isArray(rows)?rows:[];voiceLoaded=true;const select=el('voiceId');select.replaceChildren();for(const v of voiceRows){const o=document.createElement('option');o.value=v.id;o.textContent=(v.status||'Saved voice')+' · '+v.id;select.append(o);}voiceRender();}
-async function voiceRequest(action,extra={}){
+async function voiceRequest(action,artistId,extra={}){
  const {data,error}=await client.auth.getSession();if(error||!data.session?.access_token)throw Error('Session expired. Sign in again.');
- const r=await fetch('/api/qwen-artist-voice',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({action,artistId:voiceArtistId,...extra}),signal:AbortSignal.timeout(85000)});
+ const r=await fetch('/api/qwen-artist-voice',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({action,artistId,...extra}),signal:AbortSignal.timeout(115000)});
  if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||'Voice request failed (HTTP '+r.status+').');}
  return action==='preview'?r.blob():r.json();
 }
 async function voiceRun(action,extra={}){
- if(voiceBusy||!voiceArtistId||!catalogReady)return;const epoch=voiceEpoch;voiceBusy=true;voiceRender();voiceClearAudio();
+ if(voiceBusy||!voiceArtistId||!catalogReady)return;const epoch=voiceEpoch,artistId=voiceArtistId;voiceBusy=true;voiceRender();voiceClearAudio();
  voiceMessage({list:'Checking saved voices…',clone:'Creating artist voice with Qwen…',preview:'Generating English speech…',delete:'Deleting voice…'}[action]);
  try{
   if(action==='clone'){const file=el('voiceFile').files?.[0];if(!file||file.size>1800000||!el('voiceConsent').checked)throw Error('Choose a WAV under 1.8 MB and confirm consent.');
    const audio=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve('data:audio/wav;base64,'+String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('Could not read sample.'));reader.readAsDataURL(file);});
    if(epoch!==voiceEpoch)return;extra={audio,consent:true,sampleLanguage:el('voiceLanguage').value};}
-  const result=await voiceRequest(action,extra);if(epoch!==voiceEpoch)return;
+  const result=await voiceRequest(action,artistId,extra);if(epoch!==voiceEpoch)return;
   if(action==='preview'){voiceObjectURL=URL.createObjectURL(result);const player=el('voicePlayer');player.src=voiceObjectURL;player.hidden=false;voiceMessage('English preview is ready. Press Play to listen.');}
   else {voiceSetRows(result.voices);if(action==='clone'){el('voiceFile').value='';el('voiceConsent').checked=false;voiceMessage('Voice created. Preview in English; if still processing, reload the saved voice.');}else voiceMessage(voiceRows.length?'Saved voice available. Preview in English.':'No saved voice. Upload a sample and clone.');}
  }catch(e){if(epoch===voiceEpoch)voiceMessage(e.message||'Voice request failed.',true);}
