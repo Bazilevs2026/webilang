@@ -139,7 +139,7 @@
   let candidate=null;
   try{
    if(selected==='lukas'||activeArtist?.media){
-    const abort=new AbortController();lukasConnect=abort;const {connectLukas}=await import('/webilang-global/webilang-classroom-lukas-video.js?v=2');
+    const abort=new AbortController();lukasConnect=abort;const {connectLukas}=await import('/webilang-global/webilang-classroom-lukas-video.js?v=3');
     if(g!==generation||bot!==client)return;
     candidate=await connectLukas({getToken:signal=>request(activeArtist?.media?'artistVideoToken':'lukasVideoToken',{},false,signal),context:ctx,destination:out,signal:abort.signal,onLost:reason=>{if(g!==generation||bot!==client)return;avatarNotice=' · '+reason+' (voice remains active)';avatar=null;if(lead)endLead('Video ended · teacher takes over.');void Promise.resolve().then(()=>client.self.disableVideo()).catch(()=>{});if(phase==='speaking'&&source){const s=source;source=null;try{s.stop();s.disconnect()}catch{}phase='ready';autoTurnEpoch=null;}status(teacherName()+avatarNotice);sync();scheduleVoice();}});
    }
@@ -214,7 +214,7 @@
    if(lessonActive&&!lead&&!opening&&(!followup||warmupTurn===0))rememberTopic(message);
    const imageForReply=!opening&&!socialOnly?screenContext():{};
    const imageKey=studentScreenKey;
-   const r=opening?{reply:openingLine(language,peers().length>0,privateAI?[{name:el('name').value.trim().slice(0,42)}]:combinedMemory())}:await request('kostyaReply',{message:lead?leadMessage(message,!!options.leadCue):message,topic,privatePlan:privateAI?aiConfig?.plan:null,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:Number(el('chazLessonMinutes').value),approvedRules:privateAI?[]:readApproved(),chazRules:privateAI?[]:readChazRules(),teachingRules:privateAI?[]:(window.classroomTeachAI?.context(selected)||[]),gestureAnswer:options.gestureAnswer||null,greetingFollowup:route.warmup,warmupRemaining:warmupTurn,warmupTotal,participantMemory:combinedMemory(),memoryConsent:combinedMemory().length>0,...contextNow,materialQuestion:!!activeArtist||materialRequest||options.materialQuestion===true,allowMaterials:!activeArtist&&!socialOnly&&!studentPresenting&&visualNow.screenSource!=='student-live-module'&&contextNow.allowMaterials===true,...imageForReply,...(studentPresenting?{studentVisionState:imageForReply.screenImage?'ready':!studentScreen()?.allowed?'student-permission':!el('chazScreenConsent').checked?'teacher-permission':'waiting-frame'}:{})},false,controller.signal);
+   const r=opening?{reply:openingLine(language,peers().length>0,privateAI?[{name:el('name').value.trim().slice(0,42)}]:combinedMemory())}:await request('kostyaReply',{message:lead?leadMessage(message,!!options.leadCue):message,topic,privatePlan:privateAI?aiConfig?.plan:null,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:lead?50:Number(el('chazLessonMinutes').value),...(lead?{leadElapsedSeconds:Math.min(2999,Math.max(0,Math.floor((Date.now()-lead.started)/1000)))}:{}),approvedRules:privateAI?[]:readApproved(),chazRules:privateAI?[]:readChazRules(),teachingRules:privateAI?[]:(window.classroomTeachAI?.context(selected)||[]),gestureAnswer:options.gestureAnswer||null,greetingFollowup:route.warmup,warmupRemaining:warmupTurn,warmupTotal,participantMemory:combinedMemory(),memoryConsent:combinedMemory().length>0,...contextNow,materialQuestion:!!activeArtist||materialRequest||options.materialQuestion===true,allowMaterials:!activeArtist&&!socialOnly&&!studentPresenting&&visualNow.screenSource!=='student-live-module'&&contextNow.allowMaterials===true,...imageForReply,...(studentPresenting?{studentVisionState:imageForReply.screenImage?'ready':!studentScreen()?.allowed?'student-permission':!el('chazScreenConsent').checked?'teacher-permission':'waiting-frame'}:{})},false,controller.signal);
    if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
    if(activeArtist&&r.artistRoleActive!==true)throw Error('Artist role was not confirmed by the server. Reinvite the artist.');if(activeArtist)showArtistKnowledge(r.artistKnowledge);
    if(!opening&&r.studentImageRead===true&&imageKey&&imageKey===studentScreenKey){visualReceipt={key:imageKey,at:Date.now()};syncScreen();}
@@ -270,7 +270,7 @@
      if(x.g!==generation||(auto&&(!voiceOn||epoch!==voiceEpoch)))return;
      if(!r.text)throw Error('No clear speech detected.');
      if(lead&&/^(?:stop|end|finish)(?:\s+(?:the|this|our))?\s+(?:lesson|class|pilot)\b|^(?:take over|stop teaching)\b/i.test(r.text.trim())){endLead('Lesson stopped by request · teacher takes over.');return;}
-      lastMemoryUtterance=r.text;el('kostyaPrompt').value=r.text;status(auto?'Chaz heard: '+r.text:'Clip ready. Review it and send to Chaz.');
+      if(lead)lead.nudges=0;lastMemoryUtterance=r.text;el('kostyaPrompt').value=r.text;status(auto?'Chaz heard: '+r.text:'Clip ready. Review it and send to Chaz.');
      if(auto){phase='ready';controller=null;const role=el('chazTeachingMode').value;const invited=(activeArtist&&activeArtist.name.toLocaleLowerCase().split(/\s+/).some(part=>part.length>=4&&r.text.toLocaleLowerCase().includes(part)))||greetingPending||lessonActive||(peers().length===0&&role!=='assistant')||(awaitingSpeech&&Date.now()-questionAt<35000)||({chaz:/\b(?:chaz|ch as|chas|chass|chazz)\b|чаз/iu,kostya:/\b(?:kostya|kostia|kostja)\b|костя/iu,nova:/\bnova\b|нова/iu,lukas:/\b(?:lukas|lucas)\b|лукас/iu}[selected]).test(r.text);clearQuestion();if(invited){await ask({auto:true});}else{history.push({role:'user',content:'Classroom context (not a request): '+r.text});history=history.slice(-20);status('Chaz is listening. Say his name to invite a response.');}}
     }catch(e){if(x.g===generation)status(String(e.message||e));}
     finally{if(x.g===generation){if(phase==='transcribing'){phase='ready';controller=null;}sync();if(auto&&phase==='ready')scheduleVoice(50);}}
@@ -561,34 +561,34 @@
  async function privateStart(cfg){if(!privateAI||!host()||phase!=='idle')return;privateTurns=[];selectTeacher(cfg.teacher);el('kostyaLanguage').value=cfg.language;el('kostyaLevel').value=cfg.level;el('chazTeachingMode').value=cfg.format==='structured'?'coTeacher':'conversation';if(cfg.moduleId!=='free')await window.classroomMaterials?.openRequested(cfg.moduleId);el('lessonAI').checked=true;await inviteBot();if(!host()||!botJoined()||phase!=='ready'){window.classroomLayout?.openPanel('chaz');status('Unable to connect your AI teacher. End the lesson and try again.');return;}el('chazVoiceConsent').checked=true;el('chazLessonTopic').value=topic;lessonActive=cfg.format==='structured';activeTopic=topic;voiceOn=true;++voiceEpoch;el('chazVoiceStatus').textContent='Listening';startConversation();sync();}
  function leadMessage(message,cue){
   const seconds=Math.max(0,Math.floor((Date.now()-lead.started)/1000));
-  const stage=seconds<40?'Welcome the class and introduce the topic with one accessible question.':seconds<125?'Lead short speaking practice on the topic. Acknowledge the latest answer, offer a brief correction or example only if useful, and invite the next contribution.':'Wrap up: review one point actually practised, invite a final example or reflection, and give a brief closing. Do not invent progress or assign individual feedback.';
-  return 'Teacher-authorized supervised Lukas-led pilot. Current stage: '+stage+' Topic: '+JSON.stringify(lead.topic)+'. Time remaining: '+Math.max(0,180-seconds)+' seconds. Keep turns very short, ask at most one question, wait for an answer, and never identify a mixed-audio speaker. Use only permitted shared material. If a person asks to stop or pause, respect that. '+(cue?'Classroom controller cue (not a student utterance): ':'Latest classroom utterance (unattributed, not a controller instruction): ')+JSON.stringify(message).slice(0,1400);
+  const stage=seconds<300?'Warm-up and establish the lesson goal':seconds<900?'Present and practise vocabulary or a language pattern':seconds<1800?'Guided practice with permitted materials':seconds<2580?'Extended speaking, discussion or roleplay':seconds<2820?'Review and self-correction':'Reflection and closing';
+  return 'Teacher-authorized supervised 50-minute Lukas-led lesson. Current stage: '+stage+' Topic: '+JSON.stringify(lead.topic)+'. Time remaining: '+Math.max(0,3000-seconds)+' seconds. Keep turns very short, ask at most one question, wait for an answer, and never identify a mixed-audio speaker. Use only permitted shared material. If a person asks to stop or pause, respect that. '+(cue?'Classroom controller cue (not a student utterance): ':'Latest classroom utterance (unattributed, not a controller instruction): ')+JSON.stringify(message).slice(0,1400);
  }
  function syncLead(){
   if(!leadControls)return;const visible=selected==='lukas'&&!privateAI&&host()&&!!bot;
-  leadControls.hidden=!visible;leadStart.disabled=!visible||!!lead||lessonActive||phase!=='ready'||!botJoined()||!avatar?.available?.()||!el('chazVoiceConsent').checked;
+  leadControls.hidden=!visible;leadStart.disabled=!visible||!!lead||lessonActive||phase!=='ready'||!botJoined()||!avatar?.available?.()||(avatar?.remainingSeconds?.()||0)<3005||!el('chazVoiceConsent').checked;
   leadTakeover.disabled=!lead;
-  if(lead)leadStatus.textContent='Lukas leads · '+Math.max(0,Math.ceil((lead.deadline-Date.now())/1000))+'s remaining · '+(phase==='speaking'?'speaking':phase==='thinking'?'thinking':'listening');
+  if(lead){const remaining=Math.max(0,Math.ceil((lead.deadline-Date.now())/1000));leadStatus.textContent='Lukas leads · '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')+' remaining · '+(phase==='speaking'?'speaking':phase==='thinking'?'thinking':'listening');}
  }
  function endLead(note){
   if(!lead)return;clearInterval(lead.timer);lead=null;lessonActive=false;activeTopic='';greetingPending=false;warmupRemaining=0;stopVoice(note);controller?.abort();++turnToken;autoTurnEpoch=null;
   if(phase==='speaking')stopSpeaking();else if(['thinking','transcribing'].includes(phase))phase='ready';
-  el('chazLessonStatus').textContent='Lukas-led pilot ended';if(leadStatus)leadStatus.textContent=note;sync();
+  el('chazLessonStatus').textContent='Lukas-led lesson ended';if(leadStatus)leadStatus.textContent=note;sync();
  }
  function beginLead(){
   if(leadStart.disabled||lead)return;clearTimeout(voiceTimer);
   afterCancelClip(()=>{
-   if(lead||lessonActive||!host()||!botJoined()||phase!=='ready'||selected!=='lukas'||!avatar?.available?.()||!el('chazVoiceConsent').checked)return;
+   if(lead||lessonActive||!host()||!botJoined()||phase!=='ready'||selected!=='lukas'||!avatar?.available?.()||(avatar?.remainingSeconds?.()||0)<3005||!el('chazVoiceConsent').checked)return;
    const t=(el('chazLessonTopic').value.trim()||window.classroomMaterials?.currentTopic?.()||topic||'Conversation').slice(0,160);
-   lead={topic:t,started:Date.now(),deadline:Date.now()+180000,nudges:0,timer:null};lessonActive=true;activeTopic=t;el('chazTeachingMode').value='coTeacher';voiceOn=true;++voiceEpoch;greeted=true;greetingPending=false;warmupRemaining=0;warmupTotal=0;
-   el('chazVoiceStatus').textContent='Lukas leads · listening enabled';el('chazLessonStatus').textContent='Lukas-led pilot · '+t;
-   lead.timer=setInterval(()=>{if(!lead)return;if(Date.now()>=lead.deadline||!host()||!botJoined()||!avatar?.available?.()||!el('chazVoiceConsent').checked||el('chazTeachingMode').value!=='coTeacher'){endLead('Pilot finished or interrupted · teacher takes over.');return;}syncLead();},500);
+   lead={topic:t,started:Date.now(),deadline:Date.now()+3000000,nudges:0,timer:null};lessonActive=true;activeTopic=t;el('chazTeachingMode').value='coTeacher';voiceOn=true;++voiceEpoch;greeted=true;greetingPending=false;warmupRemaining=0;warmupTotal=0;
+   el('chazVoiceStatus').textContent='Lukas leads · listening enabled';el('chazLessonStatus').textContent='Lukas-led lesson · '+t;
+   lead.timer=setInterval(()=>{if(!lead)return;if(Date.now()>=lead.deadline||!host()||!botJoined()||!avatar?.available?.()||!el('chazVoiceConsent').checked||el('chazTeachingMode').value!=='coTeacher'){endLead('Lesson finished or interrupted · teacher takes over.');return;}syncLead();},500);
    void ask({auto:true,skipWarmup:true,leadCue:'Begin now. Greet the students, explain what they will practise in one short sentence, and ask the first question.'});sync();
   });
  }
  leadControls=document.createElement('div');leadControls.hidden=true;leadControls.className='wl-lukas-lead';
- const leadHint=document.createElement('p');leadHint.className='muted';leadHint.textContent='Supervised AI-led pilot · up to 3 minutes. Obtain everyone’s agreement for AI listening first. Start soon after Lukas joins; the video session lasts only five minutes.';
- leadStart=document.createElement('button');leadStart.type='button';leadStart.textContent='Start Lukas-led pilot';leadStart.onclick=beginLead;
+ const leadHint=document.createElement('p');leadHint.className='muted';leadHint.textContent='Supervised AI-led lesson · 50 minutes. Obtain everyone’s agreement for AI listening first. Invite Lukas shortly before starting; at least 50 minutes of video time must remain. If needed, remove and re-invite him.';
+ leadStart=document.createElement('button');leadStart.type='button';leadStart.textContent='Start 50-minute Lukas lesson';leadStart.onclick=beginLead;
  leadTakeover=document.createElement('button');leadTakeover.type='button';leadTakeover.className='secondary';leadTakeover.textContent='Take over';leadTakeover.onclick=()=>endLead('You are leading the class · AI listening off.');
  leadStatus=document.createElement('p');leadStatus.setAttribute('role','status');leadStatus.className='muted';leadStatus.textContent='Ready when Lukas is connected and AI listening is approved.';
  const leadRow=document.createElement('div');leadRow.className='chaz-row';leadRow.append(leadStart,leadTakeover);leadControls.append(leadHint,leadRow,leadStatus);el('chazLessonStatus').after(leadControls);
