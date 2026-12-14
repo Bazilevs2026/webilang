@@ -9,7 +9,23 @@ function pcm16(buffer){
 export async function connectLukas({getToken,context,destination,signal,onLost=()=>{}}){
  let client=null,remote=null,track=null,closed=false,turn=null,deadline=0,connectionTimer=0,connectionReject=null;
  const video=document.createElement('video'),audio=document.createElement('audio');
- for(const e of [video,audio]){e.autoplay=true;e.muted=true;e.style.cssText='position:fixed;left:-10000px;top:0;width:2px;height:2px;pointer-events:none';e.setAttribute('aria-hidden','true');document.body.append(e);}
+ // These elements are SDK media anchors, not audible players. LiveKit can
+ // reapply volume/mute on attachment or autoplay recovery. Lock only these
+ // two elements to silence; the independent remote track feeds RealtimeKit.
+ const mutedProp=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'muted');
+ const volumeProp=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'volume');
+ function silence(e){try{e.defaultMuted=true;mutedProp.set.call(e,true);volumeProp.set.call(e,0);}catch{e.muted=true;e.volume=0;}}
+ for(const e of [video,audio]){
+  e.autoplay=true;e.setAttribute('muted','');silence(e);
+  // Keep the native getters truthful, but disregard requests to unmute or
+  // raise volume on an internal anchor. This does not mute its MediaStreamTrack.
+  try{
+   Object.defineProperty(e,'muted',{configurable:true,get(){return mutedProp.get.call(this)},set(){mutedProp.set.call(this,true)}});
+   Object.defineProperty(e,'volume',{configurable:true,get(){return volumeProp.get.call(this)},set(){volumeProp.set.call(this,0)}});
+  }catch{}
+  e.addEventListener('volumechange',()=>silence(e));e.addEventListener('play',()=>silence(e));e.addEventListener('loadedmetadata',()=>silence(e));
+  e.style.cssText='position:fixed;left:-10000px;top:0;width:2px;height:2px;pointer-events:none';e.setAttribute('aria-hidden','true');document.body.append(e);
+ }
  video.playsInline=true;
  function dispose(){if(closed)return;closed=true;clearTimeout(deadline);clearTimeout(connectionTimer);connectionReject?.(Error('Simli connection cancelled'));connectionReject=null;signal?.removeEventListener('abort',dispose);window.removeEventListener('pagehide',dispose);turn?.stop();try{remote?.disconnect()}catch{}try{track?.stop()}catch{}try{Promise.resolve(client?.stop()).catch(()=>{})}catch{}for(const e of [video,audio]){e.pause();e.srcObject=null;e.remove();}}
  function lost(reason){if(closed)return;dispose();onLost(reason);}
@@ -30,6 +46,7 @@ export async function connectLukas({getToken,context,destination,signal,onLost=(
   const v=video.srcObject?.getVideoTracks?.().find(t=>t.readyState==='live'),a=audio.srcObject?.getAudioTracks?.().find(t=>t.readyState==='live');
   if(!v||!a)throw Error('Simli did not provide both live media tracks');
   // Publish only the remote, synchronized audio; muted HTML elements avoid local duplication.
+  silence(video);silence(audio);
   remote=context.createMediaStreamSource(new MediaStream([a]));remote.connect(destination);
   track=v.clone();v.addEventListener('ended',()=>lost('Simli video ended'),{once:true});a.addEventListener('ended',()=>lost('Simli audio ended'),{once:true});
   deadline=setTimeout(()=>lost('Five-minute video pilot finished'),Math.max(1,Math.min(300,Number(data.maxSeconds)||300)-3)*1000);
