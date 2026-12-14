@@ -49,8 +49,9 @@ export async function connectLukas({getToken,context,destination,signal,onLost=(
   silence(video);silence(audio);
   remote=context.createMediaStreamSource(new MediaStream([a]));remote.connect(destination);
   track=v.clone();v.addEventListener('ended',()=>lost('Simli video ended'),{once:true});a.addEventListener('ended',()=>lost('Simli audio ended'),{once:true});
-  deadline=setTimeout(()=>lost('Five-minute video pilot finished'),Math.max(1,Math.min(300,Number(data.maxSeconds)||300)-3)*1000);
-  return {track,available:()=>!closed&&track.readyState==='live',dispose,createSpeech(buffer){
+  const seconds=Math.max(1,Math.min(3600,Number(data.maxSeconds)||300)-3),expiresAt=Date.now()+seconds*1000;
+  deadline=setTimeout(()=>lost('Simli video session finished'),seconds*1000);
+  return {track,available:()=>!closed&&track.readyState==='live',remainingSeconds:()=>Math.max(0,Math.floor((expiresAt-Date.now())/1000)),dispose,createSpeech(buffer){
    if(closed)throw Error('Simli not connected');
    const bytes=pcm16(buffer);let offset=0,timer=0,doneTimer=0,stopped=false;
    const speech={onended:null,spoke:false,sentAll:false,disconnect(){},finish(){if(stopped)return;stopped=true;clearTimeout(timer);clearTimeout(doneTimer);if(turn===speech)turn=null;speech.onended?.();},stop(){if(stopped)return;stopped=true;clearTimeout(timer);clearTimeout(doneTimer);if(turn===speech){turn=null;try{client?.ClearBuffer()}catch{}}},start(){
