@@ -75,7 +75,7 @@ function artistSpeechIdentity(text,role,language){
  return wrong.test(t)?artistIntroduction(role,language):t;
 }
 function normalizeChazIdentity(text,teacher='chaz'){
- if(teacher!=='chaz'){const p=teacher==='nova'?['Nova','Нова']:['Kostya','Костя'];return String(text).replace(/(\b(?:I\s*am|I['’]m|my name is|call me)\s+)(?:Chaz|Kostya|Nova|Konstantin)\b/gi,'$1'+p[0]).replace(/((?:меня зовут|моё имя|мое имя|я)\s+)(?:Чаз|Костя|Нова|Константин|Chaz|Kostya|Nova)(?=$|[\s,.!?;:—–])/giu,'$1'+p[1]);}
+ if(teacher!=='chaz'){const p=teacher==='nova'?['Nova','Нова']:teacher==='lukas'?['Lukas','Лукас']:['Kostya','Костя'];return String(text).replace(/(\b(?:I\s*am|I['’]m|my name is|call me)\s+)(?:Chaz|Kostya|Nova|Konstantin)\b/gi,'$1'+p[0]).replace(/((?:меня зовут|моё имя|мое имя|я)\s+)(?:Чаз|Костя|Нова|Константин|Chaz|Kostya|Nova)(?=$|[\s,.!?;:—–])/giu,'$1'+p[1]);}
  return String(text).replace(/(\b(?:I\s*am|I['’]m|my name is|call me)\s+)(?:Kostya|Konstantin|Nova)\b/gi,'$1Chaz')
  .replace(/((?:меня зовут|моё имя|мое имя|я)\s+)(?:Костя|Константин|Kostya|Konstantin)(?=$|[\s,.!?;:—–])/giu,'$1Чаз');
 }
@@ -498,12 +498,12 @@ module.exports = async function handler(req, res) {
       return res.status(ended.status===200&&ended.data===true?200:ended.status===200?403:ended.status).json({ended:ended.data===true,error:ended.error});
     }
 
-    if(['kostyaJoin','kostyaReply','kostyaTranscribe','kostyaSpeech','kostyaMemorySuggest'].includes(body.action)){
+    if(['kostyaJoin','kostyaReply','kostyaTranscribe','kostyaSpeech','kostyaMemorySuggest','lukasVideoToken'].includes(body.action)){
       const privateLesson=body.aiLesson!==undefined&&body.aiLesson!==null&&body.aiLesson!=='';
       let inv,privateProof=null,roomOwner='';
       if(privateLesson){
        privateProof=verifySigned(body.aiLesson,'ai-lesson');
-       if(!privateProof||typeof privateProof.s!=='string'||body.action==='kostyaMemorySuggest'||body.teacher!==privateProof.character||body.language!==privateProof.language)return res.status(403).json({error:'Private lesson expired or invalid.'});
+       if(!privateProof||typeof privateProof.s!=='string'||['kostyaMemorySuggest','lukasVideoToken'].includes(body.action)||body.teacher!==privateProof.character||body.language!==privateProof.language)return res.status(403).json({error:'Private lesson expired or invalid.'});
        const allowed=await aiRpc(req,'webilang_ai_lesson_consume',{p_id:privateProof.s,p_action:body.action});
        if(allowed.status!==200||allowed.data!==true)return res.status(allowed.status===200?403:allowed.status).json({error:allowed.error||'Private lesson has ended or reached its usage limit.'});
        inv=privateProof;
@@ -519,9 +519,18 @@ module.exports = async function handler(req, res) {
         return res.status(403).json({error:'Only the classroom owner can invite or direct Chaz.'});
       }
       const language=body.language==='ru'?'ru':'en';
-      const character=['chaz','kostya','nova'].includes(body.teacher)?body.teacher:'chaz';const profile={chaz:{name:'Chaz',ru:'Чаз'},kostya:{name:'Kostya',ru:'Костя'},nova:{name:'Nova',ru:'Нова'}}[character];
+      const character=['chaz','kostya','nova','lukas'].includes(body.teacher)?body.teacher:'chaz';const profile={chaz:{name:'Chaz',ru:'Чаз'},kostya:{name:'Kostya',ru:'Костя'},nova:{name:'Nova',ru:'Нова'},lukas:{name:'Lukas',ru:'Лукас'}}[character];
+      if(character==='lukas'&&(privateProof||process.env.SIMLI_CLASSROOM_PILOT!=='1'||!process.env.SIMLI_API_KEY||!(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(process.env.SIMLI_LUKAS_FACE_ID||''))))return res.status(503).json({error:'Lukas pilot not configured. Set SIMLI_CLASSROOM_PILOT, SIMLI_API_KEY and SIMLI_LUKAS_FACE_ID in Preview.'});
+      if(body.action==='lukasVideoToken'){
+       if(character!=='lukas'||!roomOwner||privateProof)return res.status(403).json({error:'Lukas classroom owner only.'});
+       const r=await fetch('https://api.simli.ai/compose/token',{method:'POST',headers:{'x-simli-api-key':process.env.SIMLI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({faceId:process.env.SIMLI_LUKAS_FACE_ID,maxSessionLength:300,maxIdleTime:180,handleSilence:true}),signal:AbortSignal.timeout(12000)});
+       if(!r.ok)return res.status(502).json({error:'Simli session declined (HTTP '+r.status+'). Check face ID, quota and API permissions.'});
+       const d=await r.json();if(typeof d.session_token!=='string'||!d.session_token)return res.status(502).json({error:'Simli returned no session token.'});
+       return res.status(200).json({sessionToken:d.session_token,maxSeconds:300});
+      }
       let artistRole=null;
       if(body.artistRole!=null&&['kostyaJoin','kostyaReply','kostyaSpeech'].includes(body.action)){
+       if(character==='lukas')return res.status(400).json({error:'Lukas is a language teacher, not an artist role.'});
        if(privateProof||!roomOwner)return res.status(403).json({error:'Artist role is available only in teacher-led classrooms.'});
        try{artistRole=await artistRoleContext(req,roomOwner,body.artistRole,body.action==='kostyaReply');}catch{return res.status(503).json({error:'Artist Knowledge Base unavailable.'});}
        if(!artistRole)return res.status(400).json({error:'Choose an artwork with saved reviewed research in Artist Studio.'});
