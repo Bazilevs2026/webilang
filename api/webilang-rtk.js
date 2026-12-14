@@ -62,6 +62,26 @@ async function artistRoleContext(req,owner,role,includeNotes){
  if(!artists[0]||!works[0]||works[0].artist_id!==artists[0].id||!notes.length)return null;
  return {name:artists[0].name,title:works[0].title,mode:role.mode,notes:includeNotes?notes.map(n=>({text:String(n.reviewed_notes||'').slice(0,2500),sources:(Array.isArray(n.sources)?n.sources:[]).slice(0,12).map(x=>({index:x.index,title:String(x.title||'').slice(0,150)}))})):[]};
 }
+// Artist media is opt-in. The signed proof binds the selected face and enrolled voice
+// to the classroom owner, artist, artwork and current room; never trust a bare voice ID.
+const ARTIST_VOICE_MODEL='qwen-audio-3.1-tts-flash';
+const artistFaceId=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+function artistVoicePrefix(owner,id){return ARTIST_VOICE_MODEL+'-'+crypto.createHash('sha256').update('webilang-artist-voice-v1:'+owner+':'+id).digest('hex').slice(0,10)+'-';}
+function validArtistVoice(owner,id,voice){return typeof voice==='string'&&voice.length<=150&&/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(voice)&&voice.startsWith(artistVoicePrefix(owner,id));}
+function artistQwenConfig(){const key=process.env.ALIBABA_QWEN_API_KEY||process.env.DASHSCOPE_API_KEY,ws=process.env.ALIBABA_QWEN_WORKSPACE_ID;if(!key||!/^ws-[a-zA-Z0-9]+$/.test(ws||''))throw Error('Artist Qwen workspace not configured');return {key,base:'https://'+ws+'.ap-southeast-1.maas.aliyuncs.com/api/v1'};}
+async function artistQwenRequest(path,body){const {key,base}=artistQwenConfig();const r=await fetch(base+path,{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(25000)});const d=await r.json();if(!r.ok||d.code)throw Error('Qwen artist voice request failed (HTTP '+r.status+')');return d;}
+async function verifyArtistEnrollment(owner,id,voice){if(!validArtistVoice(owner,id,voice))return false;const prefix=artistVoicePrefix(owner,id).slice(ARTIST_VOICE_MODEL.length+1,-1);const d=await artistQwenRequest('/services/audio/tts/customization',{model:'voice-enrollment',input:{action:'list_voice',prefix,page_size:10,page_index:0}});return Array.isArray(d.output?.voice_list)&&d.output.voice_list.some(v=>v.voice_id===voice&&v.target_model===ARTIST_VOICE_MODEL);}
+function signArtistMedia(inv,owner,role,media){const p=b64u(JSON.stringify({m:inv.m,o:owner,a:role.artistId,w:role.artworkId,f:media.faceId,v:media.voiceId,e:Math.min(inv.e,Math.floor(Date.now()/1000)+3600)}));return p+'.'+signature('artist-media:'+p);}
+function readArtistMedia(proof,inv,owner,role){const p=verifySigned(proof,'artist-media');return p&&p.m===inv.m&&p.o===owner&&p.a===role.artistId&&p.w===role.artworkId&&artistFaceId(p.f)&&validArtistVoice(owner,role.artistId,p.v)?p:null;}
+async function artistSpeechAudio(text,voice,language){
+ const d=await artistQwenRequest('/services/audio/tts/SpeechSynthesizer',{model:ARTIST_VOICE_MODEL,input:{text,voice,format:'mp3',language_hints:[language]}});
+ const url=new URL(d.output?.audio?.url||'');
+ if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.port||!/(^|\.)aliyuncs\.com$|(^|\.)alibabacloud\.com$/.test(url.hostname))throw Error('Invalid Qwen audio URL');
+ if(url.protocol==='http:')url.protocol='https:';
+ const r=await fetch(url,{signal:AbortSignal.timeout(10000),redirect:'error'});if(!r.ok||!r.body)throw Error('Qwen audio download failed');
+ const chunks=[];let total=0;for await(const chunk of r.body){total+=chunk.length;if(total>3000000)throw Error('Artist speech too large');chunks.push(Buffer.from(chunk));}
+ if(!total)throw Error('Artist speech empty');return Buffer.concat(chunks);
+}
 function artistIntroduction(role,language){
  const name=String(role.name||'the artist').replace(/[<>\x00-\x1f]/g,'').trim().slice(0,160);
  return language==='ru'?'Я — ИИ-образ художника '+name+' для учебной беседы, не сам художник. Давайте поговорим о моих работах и о том, как я подходил к живописи.':'I’m an AI roleplay of '+name+', not the real artist. Ask me about my work and how I approached painting.';
@@ -500,12 +520,12 @@ module.exports = async function handler(req, res) {
       return res.status(ended.status===200&&ended.data===true?200:ended.status===200?403:ended.status).json({ended:ended.data===true,error:ended.error});
     }
 
-    if(['kostyaJoin','kostyaReply','kostyaTranscribe','kostyaSpeech','kostyaMemorySuggest','lukasVideoToken'].includes(body.action)){
+    if(['kostyaJoin','kostyaReply','kostyaTranscribe','kostyaSpeech','kostyaMemorySuggest','lukasVideoToken','artistVideoToken'].includes(body.action)){
       const privateLesson=body.aiLesson!==undefined&&body.aiLesson!==null&&body.aiLesson!=='';
       let inv,privateProof=null,roomOwner='';
       if(privateLesson){
        privateProof=verifySigned(body.aiLesson,'ai-lesson');
-       if(!privateProof||typeof privateProof.s!=='string'||['kostyaMemorySuggest','lukasVideoToken'].includes(body.action)||body.teacher!==privateProof.character||body.language!==privateProof.language)return res.status(403).json({error:'Private lesson expired or invalid.'});
+       if(!privateProof||typeof privateProof.s!=='string'||['kostyaMemorySuggest','lukasVideoToken','artistVideoToken'].includes(body.action)||body.teacher!==privateProof.character||body.language!==privateProof.language)return res.status(403).json({error:'Private lesson expired or invalid.'});
        const allowed=await aiRpc(req,'webilang_ai_lesson_consume',{p_id:privateProof.s,p_action:body.action});
        if(allowed.status!==200||allowed.data!==true)return res.status(allowed.status===200?403:allowed.status).json({error:allowed.error||'Private lesson has ended or reached its usage limit.'});
        inv=privateProof;
@@ -530,12 +550,30 @@ module.exports = async function handler(req, res) {
        const d=await r.json();if(typeof d.session_token!=='string'||!d.session_token)return res.status(502).json({error:'Simli returned no session token.'});
        return res.status(200).json({sessionToken:d.session_token,maxSeconds:300});
       }
-      let artistRole=null;
-      if(body.artistRole!=null&&['kostyaJoin','kostyaReply','kostyaSpeech'].includes(body.action)){
+      let artistRole=null,artistMedia=null,artistMediaProof='';
+      if(body.artistRole!=null&&['kostyaJoin','kostyaReply','kostyaSpeech','artistVideoToken'].includes(body.action)){
        if(character==='lukas')return res.status(400).json({error:'Lukas is a language teacher, not an artist role.'});
        if(privateProof||!roomOwner)return res.status(403).json({error:'Artist role is available only in teacher-led classrooms.'});
        try{artistRole=await artistRoleContext(req,roomOwner,body.artistRole,body.action==='kostyaReply');}catch{return res.status(503).json({error:'Artist Knowledge Base unavailable.'});}
        if(!artistRole)return res.status(400).json({error:'Choose an artwork with saved reviewed research in Artist Studio.'});
+       const role=body.artistRole;
+       if(body.action==='kostyaJoin'&&role.media!=null){
+        const media=role.media;
+        if(!artistFaceId(media.faceId)||!validArtistVoice(roomOwner,role.artistId,media.voiceId))return res.status(400).json({error:'Invalid artist face or voice. Save the pairing again in Artist Studio.'});
+        try{if(!await verifyArtistEnrollment(roomOwner,role.artistId,media.voiceId))return res.status(400).json({error:'Artist voice no longer exists in Qwen. Update the pairing in Artist Studio.'});}catch{return res.status(502).json({error:'Unable to verify the artist’s Qwen voice. Try again.'});}
+        artistMediaProof=signArtistMedia(inv,roomOwner,role,media);
+       }else if(role.mediaProof!=null){
+        artistMedia=readArtistMedia(role.mediaProof,inv,roomOwner,role);
+        if(!artistMedia)return res.status(403).json({error:'Artist media authorization expired or invalid. Reinvite the artist.'});
+       }else if(role.media!=null)return res.status(403).json({error:'Reinvite the artist to authorize custom media.'});
+      }
+      if(body.action==='artistVideoToken'){
+       if(!artistRole||!artistMedia||!roomOwner||privateProof)return res.status(403).json({error:'Authorized artist classroom only.'});
+       if(process.env.SIMLI_CLASSROOM_PILOT!=='1'||!process.env.SIMLI_API_KEY)return res.status(503).json({error:'Simli classroom pilot is not configured.'});
+       const r=await fetch('https://api.simli.ai/compose/token',{method:'POST',headers:{'x-simli-api-key':process.env.SIMLI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({faceId:artistMedia.f,maxSessionLength:300,maxIdleTime:180,handleSilence:true}),signal:AbortSignal.timeout(12000)});
+       if(!r.ok)return res.status(502).json({error:'Simli artist session declined (HTTP '+r.status+'). Check Face ID, quota and permissions.'});
+       const d=await r.json();if(typeof d.session_token!=='string'||!d.session_token)return res.status(502).json({error:'Simli returned no artist session token.'});
+       return res.status(200).json({sessionToken:d.session_token,maxSeconds:300});
       }
       if(body.action==='kostyaJoin'){
         const participant=await cfPost('/meetings/'+encodeURIComponent(inv.m)+'/participants',{
@@ -543,7 +581,7 @@ module.exports = async function handler(req, res) {
           custom_participant_id:crypto.randomUUID(),token:participantWindow(privateProof?privateProof.e*1000:Date.now()+60*60*1000)
         });
         if(!participant?.token||!participant?.id)throw Error('Missing AI participant token');
-        return res.status(200).json({authToken:participant.token,participantId:participant.id});
+        return res.status(200).json({authToken:participant.token,participantId:participant.id,...(artistMediaProof?{artistMediaProof}:{})});
       }
       if(!process.env.OPENAI_API_KEY)return res.status(503).json({error:'AI service is not configured.'});
       if(body.action==='kostyaTranscribe'){
@@ -662,6 +700,10 @@ module.exports = async function handler(req, res) {
       }
       const rawSpeech=String(body.text||'').trim().slice(0,550);const speech=artistRole?artistSpeechIdentity(rawSpeech,artistRole,language):normalizeChazIdentity(rawSpeech,character);
       if(!speech)return res.status(400).json({error:'No speech text.'});
+      if(artistRole&&artistMedia){
+       try{const bytes=await artistSpeechAudio(speech,artistMedia.v,language);res.setHeader('X-Webilang-Voice','Artist Qwen clone');res.setHeader('Content-Type',bytes.subarray(0,4).toString()==='RIFF'?'audio/wav':'audio/mpeg');return res.status(200).end(bytes);}
+       catch{return res.status(502).json({error:'The artist’s individual Qwen voice is unavailable. Try again; no other voice will be substituted.'});}
+      }
       // Kostya uses the exact cloned TTS profile configured for Happiness dictation.
       // Do not substitute another avatar's voice. Preserve Chaz and Nova's existing routing.
       const qkey=process.env.ALIBABA_QWEN_API_KEY||process.env.DASHSCOPE_API_KEY,clone=process.env.WEBILANG_KOSTYA_TTS_CLONE_ID,workspace=process.env.ALIBABA_QWEN_WORKSPACE_ID;
