@@ -124,7 +124,7 @@
   let candidate=null;
   try{
    if(selected==='lukas'||activeArtist?.media){
-    const abort=new AbortController();lukasConnect=abort;const {connectLukas}=await import('/webilang-global/webilang-classroom-lukas-video.js?v=1');
+    const abort=new AbortController();lukasConnect=abort;const {connectLukas}=await import('/webilang-global/webilang-classroom-lukas-video.js?v=2');
     if(g!==generation||bot!==client)return;
     candidate=await connectLukas({getToken:signal=>request(activeArtist?.media?'artistVideoToken':'lukasVideoToken',{},false,signal),context:ctx,destination:out,signal:abort.signal,onLost:reason=>{if(g!==generation||bot!==client)return;avatarNotice=' · '+reason+' (voice remains active)';avatar=null;void Promise.resolve().then(()=>client.self.disableVideo()).catch(()=>{});if(phase==='speaking'&&source){const s=source;source=null;try{s.stop();s.disconnect()}catch{}phase='ready';autoTurnEpoch=null;}status(teacherName()+avatarNotice);sync();scheduleVoice();}});
    }
