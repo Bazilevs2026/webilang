@@ -49,6 +49,8 @@
  const artistPanel=document.createElement('details');artistPanel.style.cssText='margin:8px 0;padding:8px;border:1px solid #d5e0d4;border-radius:8px';
  artistPanel.innerHTML='<summary style="font-weight:700;cursor:pointer">Meet the Artist</summary><p class="muted">Choose an artist with reviewed research. One AI participant, disclosed simulation. Artists with a saved face & voice pairing use their own realistic avatar.</p><button type="button" class="secondary" id="wlArtistLoad">Load artists</button><div id="wlArtistFields" hidden><label>Artist<select id="wlArtistSelect"><option value="">Normal AI teacher</option></select></label><label>Artwork<select id="wlArtistWork"></select></label><label>Roleplay<select id="wlArtistMode"><option value="interview">Interview</option><option value="debate">Debate</option><option value="workshop">Creative workshop</option></select></label><p class="muted">Artists without a saved pairing use the existing portrait and voice. To change roles, remove the current AI participant and invite again.</p></div><p id="wlArtistStatus" class="muted" role="status"></p><a href="/webilang-global/qwen-research-lab.html" target="_blank" rel="noopener">Artist Studio / research</a>';
  el('kostyaState').before(artistPanel);
+ const artistKnowledgeStatus=document.createElement('p');artistKnowledgeStatus.className='muted';artistKnowledgeStatus.hidden=true;artistKnowledgeStatus.setAttribute('role','status');el('kostyaAnswer').before(artistKnowledgeStatus);
+ function showArtistKnowledge(k){if(!activeArtist||!k||typeof k.title!=='string')return;artistKnowledgeStatus.hidden=false;artistKnowledgeStatus.textContent='Artist context: '+k.title+' · '+Number(k.noteCount||0)+' reviewed research record(s)'+(k.referenceImage===true?' · artwork image supplied':k.referenceImage===false?' · text reference':'');}
  function artistOptions(node,rows,label,empty){node.replaceChildren();if(empty){const o=document.createElement('option');o.value='';o.textContent=empty;node.append(o);}for(const row of rows){const o=document.createElement('option');o.value=row.id;o.textContent=row[label];node.append(o);}}
  function artistPair(id){try{if(!artistOwner||!id)return null;const p=JSON.parse(localStorage.getItem('webilang.artist.media.v1:'+artistOwner+':'+id)||'null');return p&&typeof p.faceId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.faceId)&&typeof p.voiceId==='string'&&p.voiceId.length<=150?{faceId:p.faceId,voiceId:p.voiceId}:null;}catch{return null;}}
  function chosenArtistRole(){const a=artistRows.find(x=>x.id===el('wlArtistSelect').value),w=artworkRows.find(x=>x.id===el('wlArtistWork').value&&x.artist_id===a?.id);return a&&w?{artistId:a.id,artworkId:w.id,name:a.name,mode:el('wlArtistMode').value,media:artistPair(a.id),mediaDisabled:artistPairDisabled(a.id)}:null;}
@@ -103,7 +105,7 @@
    const token=await request('kostyaJoin');
    if(g!==generation)return;
    if(activeArtist){if(typeof token.artistMediaProof==='string'&&token.artistMediaProof){artistMediaProof=token.artistMediaProof;activeArtist.media=activeArtist.media||{serverResolved:true};}else if(activeArtist.media||activeArtist.artistId==='muratov'&&!activeArtist.mediaDisabled)throw Error('Damir or the configured artist has no authorized realistic media. Sign in with the account that created the voice, or save the pairing in Artist Studio.');}
-   botId=token.participantId;
+   botId=token.participantId;showArtistKnowledge(token.artistKnowledge);
    client=await window.RealtimeKitClient.init({authToken:token.authToken,defaults:{audio:false,video:false,viewMode:'MANUAL'}});
    if(g!==generation){await client.leave();return;}
    bot=client;sync();
@@ -146,7 +148,7 @@
   const client=bot,c=ctx,d=out,v=avatar;try{artistAnalyser?.disconnect();}catch{}artistAnalyser=null;artistSamples=null;bot=null;ctx=null;out=null;botId='';history=[];avatar=null;avatarNotice='';v?.dispose();
   el('kostyaConsent').checked=false;el('kostyaPrompt').value='';el('kostyaAnswer').textContent='';
   try{await client?.leave()}catch{}for(const t of d?.stream.getTracks()||[])t.stop();try{await c?.close()}catch{}
-  phase='idle';privateTurns=[];activeArtist=null;artistMediaProof='';el('kostyaRemove').textContent='Remove '+profiles[selected].name;status('Chaz is not in the classroom.');sync();
+  phase='idle';privateTurns=[];activeArtist=null;artistMediaProof='';artistKnowledgeStatus.hidden=true;artistKnowledgeStatus.textContent='';el('kostyaRemove').textContent='Remove '+profiles[selected].name;status('Chaz is not in the classroom.');sync();
  }
  // WSOLA time stretching: extend speech by ~9% without lowering vocal pitch.
  function slowSpeech(buffer,rate=.92){
@@ -201,7 +203,7 @@
    const imageKey=studentScreenKey;
    const r=opening?{reply:openingLine(language,peers().length>0,privateAI?[{name:el('name').value.trim().slice(0,42)}]:combinedMemory())}:await request('kostyaReply',{message,topic,privatePlan:privateAI?aiConfig?.plan:null,language,level:el('kostyaLevel').value,history,teachingMode:el('chazTeachingMode').value,gesture,lessonActive,activeTopic,lessonMinutes:Number(el('chazLessonMinutes').value),approvedRules:privateAI?[]:readApproved(),chazRules:privateAI?[]:readChazRules(),teachingRules:privateAI?[]:(window.classroomTeachAI?.context(selected)||[]),gestureAnswer:options.gestureAnswer||null,greetingFollowup:route.warmup,warmupRemaining:warmupTurn,warmupTotal,participantMemory:combinedMemory(),memoryConsent:combinedMemory().length>0,...contextNow,materialQuestion:!!activeArtist||materialRequest||options.materialQuestion===true,allowMaterials:!activeArtist&&!socialOnly&&!studentPresenting&&visualNow.screenSource!=='student-live-module'&&contextNow.allowMaterials===true,...imageForReply,...(studentPresenting?{studentVisionState:imageForReply.screenImage?'ready':!studentScreen()?.allowed?'student-permission':!el('chazScreenConsent').checked?'teacher-permission':'waiting-frame'}:{})},false,controller.signal);
    if(g!==generation||turn!==turnToken||(options.auto&&autoTurnEpoch!==voiceEpoch))return;
-   if(activeArtist&&r.artistRoleActive!==true)throw Error('Artist role was not confirmed by the server. Reinvite the artist.');
+   if(activeArtist&&r.artistRoleActive!==true)throw Error('Artist role was not confirmed by the server. Reinvite the artist.');if(activeArtist)showArtistKnowledge(r.artistKnowledge);
    if(!opening&&r.studentImageRead===true&&imageKey&&imageKey===studentScreenKey){visualReceipt={key:imageKey,at:Date.now()};syncScreen();}
    if(!opening&&r.materialRead===true&&el('wlMaterialConsent').checked)window.classroomMaterials?.markRead?.(r.materialSection,r);
    if(r.materialAction){
