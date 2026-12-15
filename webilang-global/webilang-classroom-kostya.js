@@ -436,7 +436,7 @@ function teacherFloor(text,roster){
  function participantMemory(){
   if(!host()||!botJoined()||memoryOwner!==teacherOwner)return [];
   const profiles=readProfiles(),current=new Set(attendeeList().map(x=>x.id));
-  return [...activeProfiles].filter(([id])=>current.has(id)).map(([id,pid])=>{const p=profiles.find(x=>x.id===pid);return p?{name:p.name.slice(0,60),note:[p.previous_lesson?'Teacher-reviewed previous lesson: '+p.previous_lesson:'',p.note].filter(Boolean).join('\n').slice(0,700),self:id.startsWith('teacher:')}:null;}).filter(Boolean).slice(0,8);
+  return [...activeProfiles].filter(([id])=>current.has(id)).map(([id,pid])=>{const p=profiles.find(x=>x.id===pid);return p?{name:p.name.slice(0,60),note:[p.previous_lesson?'Teacher-reviewed previous lesson: '+p.previous_lesson:'',p.lesson_history?'Reviewed lesson history:\n'+p.lesson_history:'',p.note].filter(Boolean).join('\n').slice(0,2400),self:id.startsWith('teacher:')}:null;}).filter(Boolean).slice(0,8);
  }
  function clearParticipantMemory(resetConversation){
   ++memoryEpoch;memoryBusy=false;lastMemoryUtterance='';const had=activeProfiles.size>0;activeProfiles.clear();el('wlMemoryConsent').checked=false;updateActiveMemory();
