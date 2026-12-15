@@ -38,11 +38,11 @@
   const controls=el('msLiveControls');if(!controls)return;
   const ready=canShareLive(),active=api?.self?.screenShareEnabled===true,supported=browserCanShare()&&shareProviderAllowed();
   controls.classList.toggle('hidden',!ready);
-  el('msLiveStart').disabled=!ready||!supported||busy||shareStarting||active;
+  el('msLiveStart').disabled=!ready||!supported||busy||shareStarting||active;el('msLiveStart').classList.toggle('hidden',!supported);
   el('msLiveStop').classList.toggle('hidden',!active||!ready);
   el('msLiveVision').disabled=!ready;
   el('msLiveVision').checked=!!local?.vision;
-  el('msLiveHint').textContent=active?'Full screen sharing is on.':ready?'Your module is presented automatically inside the classroom. Full screen sharing is optional.':'Choose a module to present.';
+  el('msLiveHint').textContent=active?'Full screen sharing is on.':ready?(supported?'Your module is presented automatically inside the classroom. Full screen sharing is optional.':'Your Webilang module is presented live inside the classroom. Full phone-screen capture is unavailable in this browser.'):'Choose a module to present.';
  }
  async function setVision(value){
   if(!canShareLive()||!local)return;
@@ -66,7 +66,7 @@
  function renderHost(){
   if(!host())return;const root=el('msRequests'),active=el('msReceived');root.replaceChildren();active.replaceChildren();let n=0;
   for(const [id,r] of requests){if(!peer(r.sender))continue;
-   if(r.status==='pending'&&Date.now()<r.until){n++;const a=document.createElement('article'),title=document.createElement('strong');title.textContent=r.name+' wants to share';a.append(title,button('Allow materials & live view',()=>void decide(id,true)),button('Decline',()=>void decide(id,false)));root.append(a);}
+   if(r.status==='pending'&&Date.now()<r.until){n++;const a=document.createElement('article'),title=document.createElement('strong');title.textContent=r.name+' wants to share';a.append(title,button('Allow sharing',()=>void decide(id,true)),button('Decline',()=>void decide(id,false)));root.append(a);}
    if(r.status==='approved'){const a=document.createElement('article'),title=document.createElement('strong');title.textContent=r.name+' · Sharing allowed';a.append(title,button('Revoke',()=>void revoke(id)));active.append(a);}
   }
   if(!n){const p=document.createElement('p');p.className='muted';p.textContent='No pending requests.';root.append(p);}
