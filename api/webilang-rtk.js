@@ -59,19 +59,19 @@ function artistTitleText(value){return String(value||'').normalize('NFKC').toLow
 function artistTitleAliases(title){return [...new Set(String(title||'').split(/[\/|]/).map(x=>artistTitleText(x.replace(/\b(?:18|19|20)\d{2}\b/g,''))).filter(x=>x.length>=3))];}
 function artistTitleMatches(work,text){const t=' '+artistTitleText(text)+' ';return artistTitleAliases(work.title).some(x=>t.includes(' '+x+' '));}
 function artistNoteRecord(n,limit=6000){return {text:String(n.reviewed_notes||'').slice(0,limit),sources:(Array.isArray(n.sources)?n.sources:[]).slice(0,8).map(x=>({index:x.index,title:String(x.title||'').slice(0,150)}))};}
-async function shestakovRoleContext(get,role,includeNotes,body){
- const artist=(await get('webilang_artists','id,name,research_context',{id:'eq.shestakov'}))[0];if(!artist)return null;
- const privateWorks=await get('webilang_artworks','id,artist_id,title,image_url,author_notes',{artist_id:'eq.shestakov',order:'id.asc'},500);
- const works=shestakovGallery.mergeWorks(privateWorks);
+async function shestakovRoleContext(get,role,includeNotes,body,verifiedArtist){
+ const artist=verifiedArtist||(await get('webilang_artists','id,name,research_context',{id:'eq.'+role.artistId}))[0];if(!shestakovGallery.isArtist(artist))return null;
+ const privateWorks=await get('webilang_artworks','id,artist_id,title,image_url,author_notes',{artist_id:'eq.'+artist.id,order:'id.asc'},500);
+ const works=shestakovGallery.mergeForArtists(privateWorks,[artist]);
  const selected=works.find(w=>w.id===role.artworkId)||null;if(role.artworkId&&!selected)return null;
  const latest=String(body.message||'')+' '+String(body.highlightedMaterial||'').slice(0,500);
  const matches=text=>works.filter(w=>artistTitleMatches(w,text)).sort((a,b)=>b.title.length-a.title.length);
  const previous=(Array.isArray(body.history)?body.history:[]).slice(-6).reverse().filter(x=>x?.role==='user').map(x=>String(x.content||'').slice(0,1200));
  const focus=matches(latest)[0]||previous.flatMap(matches)[0]||selected;
  const reference=w=>w?.galleryImage?[{kind:'artist-owned online gallery catalogue',source:'Konstantin Shestakov — Selected Works',url:shestakovGallery.url,artwork:w.title,collection:w.galleryCollection,image:w.galleryImage,facts:w.galleryDescription||'The gallery lists the title and image, but provides no written description. Do not invent intent, biographical facts or creation history.'}]:[];
- const context={name:artist.name,title:focus?.title||'General art conversation',mode:role.mode,noteCount:0,authorNotes:'',imageUrl:'',notes:[],publicReferences:[],catalogue:[],relatedWorks:[],artistContext:'',catalogueCount:works.length,officialSource:shestakovGallery.url};
+ const context={name:artist.name,title:focus?.title||'General art conversation',mode:role.mode,noteCount:0,authorNotes:'',imageUrl:'',notes:[],publicReferences:[],catalogue:[],relatedWorks:[],artistContext:'',catalogueCount:works.length,officialSource:shestakovGallery.url,baseAvatar:'kostya'};
  if(!includeNotes)return context;
- const notes=await get('webilang_artist_research','artwork_id,reviewed_notes,sources',{artist_id:'eq.shestakov',order:'reviewed_at.desc'},80);
+ const notes=await get('webilang_artist_research','artwork_id,reviewed_notes,sources',{artist_id:'eq.'+artist.id,order:'reviewed_at.desc'},80);
  const approved=notes.filter(n=>Array.isArray(n.sources)&&n.sources.length&&n.sources.every(s=>shestakovGallery.isGalleryUrl(s?.url)));
  const forWork=w=>w?approved.filter(n=>n.artwork_id===w.id).slice(0,3).map(n=>artistNoteRecord(n)):[];
  const focusNotes=forWork(focus);
@@ -89,6 +89,7 @@ async function artistRoleContext(req,owner,role,includeNotes,body={}){
  role.artworkId?get('webilang_artworks','id,artist_id,title,image_url,author_notes',{...af,id:'eq.'+role.artworkId}):Promise.resolve([]),
  role.artworkId?get('webilang_artist_research',includeNotes?'artwork_id,reviewed_notes,sources':'id',{...af,artwork_id:'eq.'+role.artworkId,order:'reviewed_at.desc'},3):Promise.resolve([])
  ]);
+ if(shestakovGallery.isArtist(artists[0]))return shestakovRoleContext(get,role,includeNotes,body,artists[0]);
  if(!artists[0]||(role.artworkId&&!initial[0]))return null;
  const base={name:artists[0].name,title:initial[0]?.title||'General art conversation',mode:role.mode,noteCount:selectedNotes.length,authorNotes:'',imageUrl:'',notes:[],publicReferences:[],catalogue:[],relatedWorks:[],artistContext:'',catalogueCount:0};
  if(!includeNotes)return base;
@@ -646,14 +647,14 @@ module.exports = async function handler(req, res) {
        try{artistRole=await artistRoleContext(req,roomOwner,body.artistRole,body.action==='kostyaReply',body);}catch{return res.status(503).json({error:'Artist Knowledge Base unavailable.'});}
        if(!artistRole)return res.status(400).json({error:'Choose an artist and valid artwork (or general conversation) in Artist Studio.'});
        const role=body.artistRole;
-       const configuredMedia=body.action==='kostyaJoin'?(role.media??(role.mediaDisabled===true?null:defaultArtistMedia(roomOwner,role.artistId))):null;
+       const configuredMedia=artistRole.baseAvatar==='kostya'?null:body.action==='kostyaJoin'?(role.media??(role.mediaDisabled===true?null:defaultArtistMedia(roomOwner,role.artistId))):null;
        if(body.action==='kostyaJoin'&&configuredMedia!=null){
         const media=configuredMedia;
         if(!artistFaceId(media.faceId)||!validArtistVoice(roomOwner,role.artistId,media.voiceId))return res.status(400).json({error:'Invalid artist face or voice. Save the pairing again in Artist Studio.'});
         try{if(!await verifyArtistEnrollment(roomOwner,role.artistId,media.voiceId))return res.status(400).json({error:'Artist voice no longer exists in Qwen. Update the pairing in Artist Studio.'});}catch{return res.status(502).json({error:'Unable to verify the artist’s Qwen voice. Try again.'});}
         if(process.env.SIMLI_CLASSROOM_PILOT!=='1'||!process.env.SIMLI_API_KEY)return res.status(503).json({error:'Simli artist video is not configured in this deployment.'});
         artistMediaProof=signArtistMedia(inv,roomOwner,role,media);
-       }else if(role.mediaProof!=null){
+       }else if(artistRole.baseAvatar==='kostya'){/* Do not use any saved custom media for the original Kostya identity. */}else if(role.mediaProof!=null){
         artistMedia=readArtistMedia(role.mediaProof,inv,roomOwner,role);
         if(!artistMedia)return res.status(403).json({error:'Artist media authorization expired or invalid. Reinvite the artist.'});
        }else if(role.media!=null)return res.status(403).json({error:'Reinvite the artist to authorize custom media.'});
@@ -823,7 +824,7 @@ module.exports = async function handler(req, res) {
       // Kostya uses the exact cloned TTS profile configured for Happiness dictation.
       // Do not substitute another avatar's voice. Preserve Chaz and Nova's existing routing.
       const qkey=process.env.ALIBABA_QWEN_API_KEY||process.env.DASHSCOPE_API_KEY,clone=process.env.WEBILANG_KOSTYA_TTS_CLONE_ID,workspace=process.env.ALIBABA_QWEN_WORKSPACE_ID;
-      const originalKostya=character==='kostya';
+      const originalKostya=character==='kostya'||artistRole?.baseAvatar==='kostya';
       const cloneConfigured=!!(qkey&&clone&&/^ws-[a-zA-Z0-9]+$/.test(workspace||''));
       if(originalKostya&&!cloneConfigured)return res.status(503).json({error:'Kostya’s original Qwen voice is not configured. Please check the existing Kostya TTS clone settings.'});
       if((originalKostya||character==='chaz'&&language==='en')&&cloneConfigured){
