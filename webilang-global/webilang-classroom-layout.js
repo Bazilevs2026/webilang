@@ -112,7 +112,7 @@
  function closeNative(){if(typeof nativeMode!=='undefined'&&nativeMode&&gallery){nativeMode=false;el('video').classList.add('custom-mode');gallery.classList.remove('hidden');el('nativeView').textContent='Native meeting controls';}}
  function open(key){
   if(key&&!panels.includes(key))return;
-  if(key==='mobile-share'||(guest&&key==='materials'))return;
+  if((key==='mobile-share'&&privateAI)||(guest&&key==='materials'))return;
   if(current==='settings'&&key!=='settings')closeNative();
   if(current==='chat'&&key!=='chat')el('chatText').blur();current=key||'';room.classList.toggle('chat-open',current==='chat');if(current==='chat'){unread=0;updateUnread();dismissToast();}syncChatViewport();room.classList.toggle('dock-open',!!current);dock.classList.toggle('hidden',!current);
   for(const p of panels)el('dock-'+p).classList.toggle('hidden',p!==current);
@@ -137,7 +137,7 @@
   el('wlRecordingBadge').textContent=recordingState==='RECORDING'?'● Recording':recordingState==='PAUSED'?'Ⅱ Recording paused'+(transcriptEnabled?' · transcript on':''):transcriptEnabled?'Transcript on':'';
   const s=window.classroomKostya?.displayState?.();
   el('wlChazIndicator').classList.toggle('hidden',!s||!joined);if(s)el('wlChazIndicator').textContent=(window.classroomKostya?.teacherName?.()||'AI teacher')+' · '+s;
-  if(current==='mobile-share'||!teacher&&['invite','chaz','materials'].includes(current))open('');
+  if((current==='mobile-share'&&privateAI)||(!teacher&&['invite','chaz','materials'].includes(current)))open('');
   if(current==='record'&&!recordedRoom)open('');
  }
  function materialChanged(isOpen){
