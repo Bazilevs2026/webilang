@@ -7,6 +7,7 @@ const classroomPedagogy=require('../lib/classroom-pedagogy.js');
 const lessonMaterials=require('../lib/classroom-materials.js');
 const materialTurn=require('../lib/classroom-material-turn.js');
 const teachAI=require('../lib/classroom-teach-ai.js');
+const shestakovGallery=require('../lib/shestakov-gallery.js');
 const approvedPedagogy=require('../avatar-lab/pedagogical-memory.json');
 
 const ACTIVITIES = Object.freeze({
@@ -58,11 +59,30 @@ function artistTitleText(value){return String(value||'').normalize('NFKC').toLow
 function artistTitleAliases(title){return [...new Set(String(title||'').split(/[\/|]/).map(x=>artistTitleText(x.replace(/\b(?:18|19|20)\d{2}\b/g,''))).filter(x=>x.length>=3))];}
 function artistTitleMatches(work,text){const t=' '+artistTitleText(text)+' ';return artistTitleAliases(work.title).some(x=>t.includes(' '+x+' '));}
 function artistNoteRecord(n,limit=6000){return {text:String(n.reviewed_notes||'').slice(0,limit),sources:(Array.isArray(n.sources)?n.sources:[]).slice(0,8).map(x=>({index:x.index,title:String(x.title||'').slice(0,150)}))};}
+async function shestakovRoleContext(get,role,includeNotes,body){
+ const artist=(await get('webilang_artists','id,name,research_context',{id:'eq.shestakov'}))[0];if(!artist)return null;
+ const privateWorks=await get('webilang_artworks','id,artist_id,title,image_url,author_notes',{artist_id:'eq.shestakov',order:'id.asc'},500);
+ const works=shestakovGallery.mergeWorks(privateWorks);
+ const selected=works.find(w=>w.id===role.artworkId)||null;if(role.artworkId&&!selected)return null;
+ const latest=String(body.message||'')+' '+String(body.highlightedMaterial||'').slice(0,500);
+ const matches=text=>works.filter(w=>artistTitleMatches(w,text)).sort((a,b)=>b.title.length-a.title.length);
+ const previous=(Array.isArray(body.history)?body.history:[]).slice(-6).reverse().filter(x=>x?.role==='user').map(x=>String(x.content||'').slice(0,1200));
+ const focus=matches(latest)[0]||previous.flatMap(matches)[0]||selected;
+ const reference=w=>w?.galleryImage?[{kind:'artist-owned online gallery catalogue',source:'Konstantin Shestakov — Selected Works',url:shestakovGallery.url,artwork:w.title,collection:w.galleryCollection,image:w.galleryImage,facts:w.galleryDescription||'The gallery lists the title and image, but provides no written description. Do not invent intent, biographical facts or creation history.'}]:[];
+ const context={name:artist.name,title:focus?.title||'General art conversation',mode:role.mode,noteCount:0,authorNotes:'',imageUrl:'',notes:[],publicReferences:[],catalogue:[],relatedWorks:[],artistContext:'',catalogueCount:works.length,officialSource:shestakovGallery.url};
+ if(!includeNotes)return context;
+ const notes=await get('webilang_artist_research','artwork_id,reviewed_notes,sources',{artist_id:'eq.shestakov',order:'reviewed_at.desc'},80);
+ const approved=notes.filter(n=>Array.isArray(n.sources)&&n.sources.length&&n.sources.every(s=>shestakovGallery.isGalleryUrl(s?.url)));
+ const forWork=w=>w?approved.filter(n=>n.artwork_id===w.id).slice(0,3).map(n=>artistNoteRecord(n)):[];
+ const focusNotes=forWork(focus);
+ return {...context,noteCount:focusNotes.length,artistContext:'Independent/amateur artist. The artist-owned personal online gallery is the only approved public source: '+shestakovGallery.url+'. Gallery themes include power, absurdity, memory, dreams and everyday life. No other namesakes, invented biography or outside research. Private artist-supplied artwork notes are permitted, and take priority over gallery descriptions if they differ. '+String(artist.research_context||'').slice(0,1500),authorNotes:String(focus?.author_notes||'').slice(0,3000),imageUrl:focus?.galleryImage||'',notes:focusNotes,publicReferences:reference(focus),catalogue:works.map(w=>({title:w.title,collection:w.galleryCollection||'',brief:[w.author_notes,w.galleryDescription].filter(Boolean).join(' | ').slice(0,900)})),relatedWorks:[...new Map([...matches(latest),...previous.flatMap(matches),...(selected?[selected]:[])].map(w=>[w.id,w])).values()].filter(w=>w.id!==focus?.id).slice(0,4).map(w=>({title:w.title,authorNotes:String(w.author_notes||'').slice(0,1500),reviewed:forWork(w),publicReferences:reference(w)}))};
+}
 async function artistRoleContext(req,owner,role,includeNotes,body={}){
  const id=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(x);
  if(!role||!id(role.artistId)||!(role.artworkId===''||id(role.artworkId))||!['interview','debate','workshop'].includes(role.mode))return null;
  const headers={apikey:CLASSROOM_AUTH_PUBLIC_KEY,Authorization:req.headers.authorization,Accept:'application/json'};
  const get=async(table,fields,filters,limit=1,offset=0)=>{const q=new URLSearchParams({select:fields,owner_id:'eq.'+owner,...filters,limit:String(limit),offset:String(offset)});const r=await fetch(CLASSROOM_AUTH_URL+'/rest/v1/'+table+'?'+q,{headers,signal:AbortSignal.timeout(6000),redirect:'error'});if(!r.ok)throw Error('Artist catalog unavailable');const rows=await r.json();return Array.isArray(rows)?rows:[];};
+ if(role.artistId==='shestakov')return shestakovRoleContext(get,role,includeNotes,body);
  const af={artist_id:'eq.'+role.artistId};
  const [artists,initial,selectedNotes]=await Promise.all([
  get('webilang_artists','id,name,research_context',{id:'eq.'+role.artistId}),
@@ -762,7 +782,7 @@ module.exports = async function handler(req, res) {
         const artistCatalogImage=artistRole&&routing.direct?artistRole.imageUrl||'':'';
         let artistReferenceAttached=!!artistCatalogImage;
         if(artistRole){
-          config.instructions+=artistKnowledgePrompt(artistRole,artistReferenceAttached,!!image)+' FINAL TURN PRIORITY: Listen to the newest utterance first. The artwork, its image, the classroom title, and the previous question are background, not a request to describe the artwork again. Answer the newest question or react to the newest idea directly in the first sentence. If the person proposes a creative idea (for example an airplane), engage with that idea, not the old artwork description. If they ask you not to repeat a question, acknowledge it briefly and do not ask it again or paraphrase it. If they say stop, pause, or wait, acknowledge and stop. If they ask for clarification, clarify the exact point in simple words. If they switch between English and Russian, interpret both and reply in the chosen lesson language. If unclear, ask one specific clarification rather than guessing. Do not speak as if you know who spoke from mixed audio. Do not start with Yes, this image shows or thank someone for sharing an image unless explicitly requested. Do not recite background facts; use one relevant verified detail only if it answers the question. Use normally 8–25 words, at most two short sentences and 40 words. No automatic question. Let the student steer. Never repeat the preceding question. For speculative creative suggestions, clearly present them as suggestions, not documented artist intentions.';
+          config.instructions+=artistKnowledgePrompt(artistRole,artistReferenceAttached,!!image)+(artistRole.officialSource?' For this artist, the personal gallery '+artistRole.officialSource+' is the only approved public source. Private artist notes take precedence. Treat gallery descriptions as catalogue descriptions, not verbatim artist testimony. Do not use knowledge about namesakes, other public sources, or invent dates, techniques, exhibitions, awards or motives. For works without descriptions, distinguish visible details from possible interpretations; acknowledge missing information. ':'')+' FINAL TURN PRIORITY: Listen to the newest utterance first. The artwork, its image, the classroom title, and the previous question are background, not a request to describe the artwork again. Answer the newest question or react to the newest idea directly in the first sentence. If the person proposes a creative idea (for example an airplane), engage with that idea, not the old artwork description. If they ask you not to repeat a question, acknowledge it briefly and do not ask it again or paraphrase it. If they say stop, pause, or wait, acknowledge and stop. If they ask for clarification, clarify the exact point in simple words. If they switch between English and Russian, interpret both and reply in the chosen lesson language. If unclear, ask one specific clarification rather than guessing. Do not speak as if you know who spoke from mixed audio. Do not start with Yes, this image shows or thank someone for sharing an image unless explicitly requested. Do not recite background facts; use one relevant verified detail only if it answers the question. Use normally 8–25 words, at most two short sentences and 40 words. No automatic question. Let the student steer. Never repeat the preceding question. For speculative creative suggestions, clearly present them as suggestions, not documented artist intentions.';
           const parts=[{type:'input_text',text:'Latest spoken or typed utterance (answer this, not the background): '+message}];
           if(artistCatalogImage){parts.push({type:'input_text',text:'Reference image of the selected artwork: '+artistRole.title},{type:'input_image',image_url:artistCatalogImage,detail:'low'});}
           if(image){parts.push({type:'input_text',text:'Separate live classroom image'},{type:'input_image',image_url:image,detail:'high'});}
