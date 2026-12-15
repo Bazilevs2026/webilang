@@ -1,7 +1,7 @@
 // Same-origin delivery for the ten fixed Art Lab teaching artwork sources.
  // No user-supplied upstream URL, redirects, cookies or credentials.
  const sources=Object.freeze([
-  "https://walker-col.imgix.net/wac_7141.tif?dpr=1.5&fit=max&fm=jpg&h=1050&w=1440",
+  "https://upload.wikimedia.org/wikipedia/commons/1/1c/Office-at-night-edward-hopper-1940.jpg",
   "https://hips.hearstapps.com/hmg-prod/images/tcx060124wgopnikessay-002-664e0b51e361b.jpg?resize=980%3A%2A",
   "https://admin.hungermag.com/app/uploads/2019/02/Dorothea-Tanning-Eine-Kleine-Nachtmusik-1943.jpg",
   "https://im2.kommersant.ru/Issues.photo/OGONIOK/2016/035/KOG_116674_00002_2_t214_224252.jpg",
@@ -18,7 +18,7 @@
   const id=req.query?.id;
   if(typeof id!=='string'||!/^[0-9]$/.test(id))return res.status(404).end();
   try{
-   const response=await fetch(sources[Number(id)],{redirect:'error',signal:AbortSignal.timeout(9000),headers:{Accept:'image/jpeg,image/png,image/webp,image/gif'}});
+   const response=await fetch(sources[Number(id)],{redirect:'error',signal:AbortSignal.timeout(9000),headers:{Accept:'image/jpeg,image/png,image/webp,image/gif','User-Agent':'Webilang-ArtLab/1.0 (educational image viewer; https://webilang.vercel.app/)'}});
    const type=(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
    if(!response.ok||!['image/jpeg','image/png','image/webp','image/gif'].includes(type)||!response.body||Number(response.headers.get('content-length'))>MAX){await response.body?.cancel();return res.status(502).end();}
    const reader=response.body.getReader(),chunks=[];let size=0;
