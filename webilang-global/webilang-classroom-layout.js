@@ -127,18 +127,18 @@
   const sharing=joined&&api?.self?.screenShareEnabled===true;el('shareScreen').classList.toggle('hidden',sharing);el('stopShare').classList.toggle('hidden',!sharing);
   el('wlInvite').classList.toggle('hidden',!teacher||privateAI);
   el('wlChaz').classList.toggle('hidden',!teacher);el('wlMaterials').classList.toggle('hidden',!joined||!teacher);el('wlMaterials').dataset.dock='materials';
-  el('wlRecord').classList.toggle('hidden',!recordedRoom||!teacher);
+  el('wlRecord').classList.toggle('hidden',!(recordedRoom||transcriptEnabled)||!teacher);
   el('wlLiveLabel').textContent=joined?'Live':'Ready';if(joined)el('newRoom').classList.add('hidden');if(!joined)el('wlParticipantCount').textContent='';
   if(joined&&!wasJoined){lostConnection=false;closeNative();if(current==='invite')open('');}
   if(!joined&&wasJoined){lostConnection=true;open('');dismissToast();}
   el('wlReconnectPrompt').classList.toggle('hidden',!lostConnection||!api||joined);wasJoined=joined;
-  const rec=recordedRoom&&(recordingState==='RECORDING'||recordingState==='PAUSED'||transcriptEnabled);
+  const rec=transcriptEnabled||recordedRoom&&(recordingState==='RECORDING'||recordingState==='PAUSED');
   el('wlRecordingBadge').classList.toggle('hidden',!rec);
   el('wlRecordingBadge').textContent=recordingState==='RECORDING'?'● Recording':recordingState==='PAUSED'?'Ⅱ Recording paused'+(transcriptEnabled?' · transcript on':''):transcriptEnabled?'Transcript on':'';
   const s=window.classroomKostya?.displayState?.();
   el('wlChazIndicator').classList.toggle('hidden',!s||!joined);if(s)el('wlChazIndicator').textContent=(window.classroomKostya?.teacherName?.()||'AI teacher')+' · '+s;
   if((current==='mobile-share'&&privateAI)||(!teacher&&['invite','chaz','materials'].includes(current)))open('');
-  if(current==='record'&&!recordedRoom)open('');
+  if(current==='record'&&!recordedRoom&&!transcriptEnabled)open('');
  }
  function materialChanged(isOpen){
   if(isOpen&&!wasMaterial&&current==='materials')open('');
