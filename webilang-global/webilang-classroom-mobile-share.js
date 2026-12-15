@@ -110,6 +110,10 @@
    local.status='revoked';clearLocalLive();note('Teacher ended your sharing permission.');form();void stopUnapprovedShare();
   }else if(p.action==='native-ended'&&m.type==='text'&&guest&&teacher(sender)&&local?.id===p.id&&identityMatches(api.self,p.target)&&local.nativeEpoch===p.epoch){
    clearLocalLive();followTeacher();form();note('Teacher took back control.');void stopUnapprovedShare();
+  }else if(host()&&p.action==='native-navigation'&&m.type==='text'){
+   const r=grant(p.id,sender);if(!r||nativeId!==p.id||r.nativeEpoch!==p.epoch||r.liveModule!==p.module||!Number.isSafeInteger(p.navSeq)||p.navSeq<1||p.navSeq<=(r.navSeq||0))return true;
+   if(typeof p.section!=='string'||p.section.length>40||typeof p.ratio!=='number'||!Number.isFinite(p.ratio)||p.ratio<0||p.ratio>1)return true;
+   r.navSeq=p.navSeq;window.classroomNativePresentation?.receiveNavigation?.({id:p.id,epoch:p.epoch,module:p.module,section:p.section,ratio:p.ratio,navSeq:p.navSeq},sender);
   }else if(host()&&p.action==='live-vision'&&m.type==='text'){
    const r=grant(p.id,sender);if(!r||!r.liveModule||typeof p.enabled!=='boolean'||!Number.isSafeInteger(p.seq)||p.seq<=r.lastSeq)return true;
    r.lastSeq=p.seq;r.vision=p.enabled;void send({action:'vision-ack',id:p.id,target:sender,requestSeq:p.seq,enabled:p.enabled}).catch(()=>{});
@@ -130,7 +134,7 @@
     if(p.action==='upload'){
      await send({action:'present',...f,seq:++hostSeq});if(g===gen&&grant(p.id,sender)){showFile(f);await send({action:'ack',id:p.id,target:sender,ok:true,requestSeq:p.seq});}
     }else if(p.action==='module'){
-     const ok=await window.classroomMaterials?.openRequested(p.module);if(g===gen&&grant(p.id,sender)){if(ok){if(nativeId&&nativeId!==p.id)await takeBackNative();r.liveModule=p.module;r.vision=p.aiVision===true;r.wasLive=false;r.nativeEpoch=p.seq;nativeId=p.id;}await send({action:'ack',id:p.id,target:sender,ok:!!ok,requestSeq:p.seq,module:ok?p.module:'',aiVision:!!(ok&&r.vision)});}
+     const ok=await window.classroomMaterials?.openRequested(p.module);if(g===gen&&grant(p.id,sender)){if(ok){if(nativeId&&nativeId!==p.id)await takeBackNative();r.liveModule=p.module;r.vision=p.aiVision===true;r.wasLive=false;r.nativeEpoch=p.seq;r.navSeq=0;nativeId=p.id;}await send({action:'ack',id:p.id,target:sender,ok:!!ok,requestSeq:p.seq,module:ok?p.module:'',aiVision:!!(ok&&r.vision)});}
     }else if(presented?.sender===sender)await relayStop(g);
    });
   }else if(p.action==='ack'&&m.type==='text'&&guest&&teacher(sender)&&identityMatches(api.self,p.target)&&local?.id===p.id&&p.requestSeq===local.awaiting){
@@ -195,5 +199,5 @@
  const teacherOnly=button('Present to teacher only',()=>void share(false));teacherOnly.id='msPresentTeacherOnly';teacherOnly.className='secondary';
  const notice=document.createElement('p');notice.id='msPresentNotice';notice.className='muted';notice.textContent='Present with AI allows the tutor to receive one image of your shared module or optional live view per reply, sent to OpenAI. You can turn access off in Materials at any time.';
  el('msSend').after(teacherOnly,notice);el('msSend').textContent='Present with AI';el('msType').onchange=form;el('msRequest').onclick=()=>void request();el('msSend').onclick=()=>void share(true);el('msReview').onclick=open;el('msOpen').onclick=open;el('msClose').onclick=()=>void stop();
- window.classroomMobileShare={receive,reset,connected,sync,lessonChanged:hideFile,canShareLive,studentVisionPeer,nativeLocal,nativeHost,nativeVision:value=>void setVision(value),stopNative,takeBackNative};
+ window.classroomMobileShare={receive,reset,connected,sync,lessonChanged:hideFile,canShareLive,studentVisionPeer,nativeLocal,nativeHost,nativeVision:value=>void setVision(value),stopNative,takeBackNative,sendNavigation:async(g,section,ratio,navSeq)=>{const a=nativeLocal();if(!a||a.id!==g.id||a.epoch!==g.epoch||a.module!==g.module||typeof section!=='string'||section.length>40||!Number.isFinite(ratio)||ratio<0||ratio>1||!Number.isSafeInteger(navSeq)||navSeq<1)return false;await send({action:'native-navigation',id:a.id,epoch:a.epoch,module:a.module,section,ratio,navSeq});return true;}};
 })();
