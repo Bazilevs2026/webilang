@@ -4,7 +4,7 @@
  const M=window.WebilangLessonMaterials,el=id=>document.getElementById(id);
  const V=()=>window.WebilangModuleView;
  const PREFIX='[WL_LESSON_V1]';
- let state=M.initial(),revision=0,lastTime=0,lastId='',busy=false,generation=0,peersKey='',loaded=false,applying=false,replayTimer=0,navObserver=null,followTimer=0,wasConnected=false;
+ let state=M.initial(),revision=0,lastTime=0,lastId='',busy=false,generation=0,peersKey='',loaded=false,applying=false,replayTimer=0,navObserver=null,followTimer=0,wasConnected=false,connectedAt=0,studentOwner='',closeTimer=0;
  const host=()=>!guest&&controllerReady()&&api?.self?.roomState==='joined';
  const connected=()=>api?.self?.roomState==='joined';
  const frame=el('lessonFrame');
@@ -86,15 +86,16 @@
   updateSelect();const i=module?M.sections.findIndex(x=>x.id===state.section):state.slide,n=module?M.sections.length:M.slides.length;
   el('lessonPrev').disabled=busy||i===0;el('lessonNext').disabled=busy||i===n-1;el('lessonClose').disabled=busy;el('lessonSection').disabled=busy;
  }
+ function scheduleReplay(attempt=0){clearTimeout(replayTimer);const g=generation;replayTimer=setTimeout(()=>{if(g!==generation||!host())return;if(busy||!chatConnection||!chatAllowed()){if(attempt<8)scheduleReplay(attempt+1);return;}void publish(state,true);},900);}
  function sync(){
   awareness();const h=host();el('lessonControls').classList.toggle('hidden',!h);
   el('lessonTakeover').disabled=!el('lessonAI').checked;
   el('lessonModule').disabled=busy||!h;el('lessonPresentation').disabled=busy||!h;document.querySelectorAll('[data-material-page]').forEach(b=>b.disabled=busy||!h);
   if(!connected()){if(wasConnected){wasConnected=false;render();}return;}
-  if(!wasConnected){wasConnected=true;render();if(h&&state.kind!=='closed'){clearTimeout(replayTimer);replayTimer=setTimeout(()=>{if(host()&&!busy)void publish(state,true);},900);}}
-  if(h){const key=sharePeers().map(p=>p.userId||p.id).sort().join('|');if(key!==peersKey){peersKey=key;clearTimeout(replayTimer);if(state.kind!=='closed')replayTimer=setTimeout(()=>{if(host()&&!busy)void publish(state,true);},900);}}
+  if(!wasConnected){wasConnected=true;connectedAt=Date.now();render();if(h&&!privateAI)scheduleReplay();}
+  if(h&&!privateAI){const key=sharePeers().map(p=>p.userId||p.id).sort().join('|');if(key!==peersKey){peersKey=key;scheduleReplay();}}
  }
- async function publish(next,replay=false){
+ async function publish(next,replay=false,owner=''){
   if(privateAI){if(!host()||!M.valid(next))return false;state=M.normalize(next);render();say(state.kind==='closed'?'Material closed.':'Lesson material open.');return true;}
   if(!host()||busy||!M.valid(next)||!chatConnection||!chatAllowed()||typeof chatConnection.sendTextMessage!=='function'){if(!replay)say('Connect to classroom chat before sharing materials.');return false;}
   const g=generation,c=chatConnection;busy=true;sync();render();
@@ -102,7 +103,7 @@
    const packet={v:1,state:next,revision:++revision};
    await c.sendTextMessage(PREFIX+JSON.stringify(packet));
    if(g!==generation||c!==chatConnection||!host())return false;
-   state=M.normalize(next);window.classroomMobileShare?.lessonChanged();render();say(state.kind==='closed'?'Sharing stopped.':'Shared with the classroom.');return true;
+   state=M.normalize(next);if(!replay)studentOwner=state.kind==='closed'?'':owner;window.classroomMobileShare?.lessonChanged();render();say(state.kind==='closed'?'Sharing stopped.':'Shared with the classroom.');return true;
   }catch(e){if(g===generation)say('Could not share materials. Try again.');return false;}
   finally{if(g===generation){busy=false;sync();render();}}
  }
@@ -112,14 +113,15 @@
   if(!guest||!connected()||!roomHostId||m.userId!==roomHostId&&!sharePeers().some(p=>identityMatches(p,roomHostId)&&identityMatches(p,m.userId)))return true;
   try{
    const d=JSON.parse(m.message.slice(PREFIX.length)),t=Number(m.timeMs)||new Date(m.time).getTime()||0,id=String(m.id||'');
-   if(d.v!==1||!M.valid(d.state)||!Number.isSafeInteger(d.revision)||d.revision<1||!t||t>Date.now()+60000||Date.now()-t>24*60*60*1000)return true;
+   if(d.v!==1||!M.valid(d.state)||!Number.isSafeInteger(d.revision)||d.revision<1||!t||t>Date.now()+60000||!connectedAt||t<connectedAt-1500||Date.now()-t>24*60*60*1000)return true;
    if(t<lastTime||t===lastTime&&(d.revision<revision||d.revision===revision&&id<=lastId))return true;
    lastTime=t;lastId=id;revision=d.revision;state=M.normalize(d.state);window.classroomMobileShare?.lessonChanged();render();
   }catch{}
   return true;
  }
- function reset(){lastRead=null;++generation;wasConnected=false;busy=false;state=M.initial();revision=0;lastTime=0;lastId='';peersKey='';clearTimeout(replayTimer);el('lessonAI').checked=false;detachObserver();render();say('');}
- function manual(action){const next=M.apply(state,action);if(next){if(host()&&window.classroomMobileShare?.nativeHost?.())void window.classroomMobileShare.takeBackNative();void publish(next);}}
+ function reset(){lastRead=null;++generation;wasConnected=false;connectedAt=0;studentOwner='';clearTimeout(closeTimer);busy=false;state=M.initial();revision=0;lastTime=0;lastId='';peersKey='';clearTimeout(replayTimer);el('lessonAI').checked=false;detachObserver();render();say('');}
+ function closeRequested(owner){if(!host()||!owner||studentOwner!==owner)return false;clearTimeout(closeTimer);if(busy){const g=generation;closeTimer=setTimeout(()=>{if(g===generation)closeRequested(owner);},250);return true;}studentOwner='';state=M.initial();render();say('Student presentation ended.');if(!privateAI)scheduleReplay();return true;}
+ function manual(action){const next=M.apply(state,action);if(next){if(host()&&window.classroomMobileShare?.nativeHost?.())void window.classroomMobileShare.takeBackNative(false);void publish(next);}}
  el('lessonModule').onclick=()=>manual({action:'open_module',section:'vocab'});
  el('lessonPresentation').onclick=()=>manual({action:'show_presentation',slide:1});
  el('lessonPrev').onclick=()=>manual({action:'previous_page'});el('lessonNext').onclick=()=>manual({action:'next_page'});
@@ -174,5 +176,5 @@
  el('wlAskMaterial').addEventListener('mousedown',e=>e.preventDefault());
  el('wlAskMaterial').onclick=()=>window.classroomKostya?.askMaterial?.();
 
- window.classroomMaterials={sync,reset,receive,openRequested:async id=>{if(!host())return false;const a=id==='jobs'?{action:'open_module',section:'vocab'}:M.pages.some(p=>p.id===id)?{action:'open_page',page:id}:null;const next=a&&M.apply(state,a);return !!next&&await publish(next);},viewState:()=>M.normalize(state),moduleView:view,materialReady,awareness,markRead,materialContext:visibleMaterial,currentTopic:()=>state.kind==='page'?M.pages.find(p=>p.id===state.page).title:state.kind==='module'||state.kind==='slides'?'Jobs & Money':'',aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked&&(state.kind!=='page'||state.page==='happiness'),materialState:{...state},discussionPrompt:currentPrompt(),...visibleMaterial()}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy||(state.kind==='page'&&state.page!=='happiness'))return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
+ window.classroomMaterials={sync,reset,receive,closeRequested,openRequested:async (id,owner)=>{if(!host()||typeof owner!=='string'||!owner)return false;const a=id==='jobs'?{action:'open_module',section:'vocab'}:M.pages.some(p=>p.id===id)?{action:'open_page',page:id}:null;const next=a&&M.apply(state,a);return !!next&&await publish(next,false,owner);},viewState:()=>M.normalize(state),moduleView:view,materialReady,awareness,markRead,materialContext:visibleMaterial,currentTopic:()=>state.kind==='page'?M.pages.find(p=>p.id===state.page).title:state.kind==='module'||state.kind==='slides'?'Jobs & Money':'',aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked&&(state.kind!=='page'||state.page==='happiness'),materialState:{...state},discussionPrompt:currentPrompt(),...visibleMaterial()}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy||(state.kind==='page'&&state.page!=='happiness'))return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
 })();
