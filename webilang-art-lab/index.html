@@ -28,13 +28,13 @@
 
 /* Art Lab roulette: contextual artwork is part of the task, not a decorative background. */
 .roulette-artwork{margin:18px 0 18px;background:#fff;border:3px solid #191919;padding:12px;box-shadow:5px 5px 0 #191919;max-width:760px}
-.roulette-artwork img{display:block;width:100%;height:auto;max-height:300px;object-fit:contain;background:#f7f4ec}
+.roulette-artwork img{display:block;width:100%;height:auto;max-height:min(56vh,480px);object-fit:contain;background:#f7f4ec}.roulette-artwork img[hidden],#rouletteImageStatus[hidden],#rouletteImageRetry[hidden],#rouletteArtworkZoom[hidden],#rouletteSource[hidden]{display:none!important}.roulette-artwork .action{font-size:12px;padding:8px 11px}.roulette-source{font-size:12px;width:100%;color:#59534e}.roulette-source summary{cursor:pointer}.art-roulette-layout.artwork-expanded{grid-template-columns:minmax(0,1fr);align-items:start}.art-roulette-layout.artwork-expanded .roulette-wheel-area{display:none}.art-roulette-layout.artwork-expanded .roulette-artwork{max-width:none}.art-roulette-layout.artwork-expanded .roulette-artwork img{max-height:76vh}
 .roulette-artwork figcaption{display:flex;align-items:baseline;gap:6px 12px;flex-wrap:wrap;font-size:12px;line-height:1.4;margin-top:10px}
 .roulette-artwork figcaption strong{font-size:14px}
 .roulette-artwork figcaption span{color:#59534e}
 .roulette-artwork figcaption a{color:#5931b2;text-decoration:underline;font-weight:700}
 .roulette-artwork-fallback{background:#fff2cd}
-@media(max-width:620px){.roulette-artwork{padding:8px}.roulette-artwork img{max-height:230px}}
+@media(max-width:620px){.roulette-artwork{padding:8px}.roulette-artwork img{max-height:48vh}.art-roulette-layout.artwork-expanded .roulette-artwork img{max-height:68vh}}
 
 .roulette-artwork-controls{margin:8px 0 16px}.roulette-price-tools{background:#fff;padding:13px;margin:12px 0 20px;border:2px solid #222;max-width:760px}
 .roulette-price-answer{display:flex;flex-direction:column;margin-top:10px;padding:13px;background:#dcf4eb;border-left:5px solid #22825c;gap:4px}
@@ -86,7 +86,7 @@
 <div class="roulette art-roulette-layout"><div class="roulette-wheel-area"><div class="wheel-pointer" aria-hidden="true">▼</div><div class="wheel-disc" id="artWheel" role="img" aria-label="Eight-sector spinning art topic wheel"><div id="wheelLabels"></div><div class="wheel-hub">ART<br/>LAB</div></div><button class="action violet wheel-spin-btn" onclick="spinArtWheel()" id="wheelSpinBtn">SPIN THE WHEEL ↻</button><p class="tiny" id="wheelStatus" aria-live="polite">Spin to pick your first topic.</p></div>
 <div class="roulette-answer-area"><span class="badge">YOUR TOPIC <span id="spinIndex">—</span> / 8</span><h3 class="wheel-topic-heading" id="wheelTopic">Ready to spin?</h3><p class="bigprompt" id="spinPrompt">The wheel will choose a speaking challenge.</p><figure id="rouletteArtwork" class="roulette-artwork hide" aria-live="polite">
   <img id="rouletteArtworkImage" alt="" loading="lazy" referrerpolicy="no-referrer"/>
-  <figcaption><strong id="rouletteArtworkTitle"></strong><span id="rouletteArtworkCaption"></span> <a id="rouletteArtworkCredit" href="#" rel="noopener noreferrer" target="_blank">View artwork / source ↗</a></figcaption>
+  <p id="rouletteImageStatus" class="tiny" role="status" hidden></p><figcaption><strong id="rouletteArtworkTitle"></strong><span id="rouletteArtworkCaption"></span><button type="button" class="action secondary" id="rouletteArtworkZoom" onclick="toggleRouletteArtworkZoom()" aria-expanded="false">Enlarge artwork ⤢</button><button type="button" class="action secondary" id="rouletteImageRetry" onclick="updateRouletteArtwork(true)" hidden>Retry image</button><details class="roulette-source" id="rouletteSource"><summary>Artwork source</summary><a id="rouletteArtworkCredit" href="#" rel="noopener noreferrer" target="_blank">Original museum / auction record ↗</a></details></figcaption>
 </figure><div class="roulette-artwork-controls" id="rouletteArtworkNext" hidden><button type="button" class="action secondary" onclick="anotherRouletteArtwork()">↻ Another artwork</button></div>
 <div class="roulette-price-tools" id="roulettePriceTools" hidden><p class="tiny">First guess the price and give a reason. Then reveal the real 2026 auction result.</p><button type="button" id="roulettePriceRevealButton" class="action secondary" onclick="showAuctionPrice()">Reveal actual auction price</button><div class="roulette-price-answer" id="roulettePriceReveal" hidden><strong id="roulettePriceAmount"></strong><span>Christie’s New York, 18 May 2026 · price includes buyer’s premium</span></div></div><div class="stopwatch"><div class="timer" id="timerDisplay">00:45</div></div><div class="row"><button class="action violet" id="timerBtn" onclick="toggleTimer()" disabled>START 45 SECONDS ▶</button><button class="action secondary" onclick="resetTimer()">RESET TIMER</button><button class="action secondary" id="recordBtn" onclick="recordAudio()">🎙 RECORD</button></div><p class="tiny" id="recordStatus" style="margin-top:13px">Record, transcribe, and request AI feedback. Recordings remain in your browser.</p><audio class="hide" controls id="audioPreview" style="width:100%;margin-top:12px"></audio></div></div>
 <div class="taskbox artlab-speaking-task"><h3>Your spoken answer · transcript and feedback</h3><div class="oral-feedback" data-task="roulette" data-textarea="rouletteTranscript" data-prompt="Explain your own view on the selected art topic with reasons and examples."><textarea id="rouletteTranscript" rows="3" placeholder="Your speech transcript will appear here. You can edit it."></textarea><div class="row"><button class="action secondary" type="button" onclick="artlabTranscribeRoulette()">🎧 Transcribe recording</button><button class="action violet" type="button" onclick="artAnalyze('roulette')">✨ AI feedback</button></div><p class="note" id="recStatus-roulette">First record your answer above, then transcribe it.</p><div id="recFeedback-roulette" aria-live="polite"></div></div></div><div class="taskbox"><h3>Reflect after speaking</h3><textarea id="speakingReflection" placeholder="I talked about... Next time I want to improve..." rows="3"></textarea><button class="action" onclick="saveText('speakingReflection');complete(5);go(6)">Save &amp; continue →</button></div></section>
@@ -135,15 +135,15 @@ const wheelTopics=[
 ];
 let spin=-1,seconds=45,clock=null,wheelRotation=0,wheelSpinning=false;
 (function createWheel(){const root=document.getElementById('wheelLabels');wheelTopics.forEach((t,i)=>{const label=document.createElement('span');label.className='wheel-label';label.style.setProperty('--angle',(i*45+22.5)+'deg');label.textContent=t.short;root.append(label)})})();
-// Five rotating Art Interpretation works; Acceptance replaces The Ball.
-// Draw without repeats until the five-work set has been used.
+// Seven rotating interpretation works. Draw without repeats until the entire set has been used.
 const interpretationPool=[
  {title:'Konstantin Shestakov · Acceptance',caption:'Painting by Konstantin Shestakov · Provided by the artist',src:'assets/acceptance.jpg',url:'https://github.com/Bazilevs2026/konstantin-shestakov-gallery/blob/main/acceptance.jpg',alt:'Acceptance: a baby reaches toward an adult hand at a crib',question:'Look closely at the painting. What relationship and emotions do you see? What might the artist mean by acceptance? Use two details as evidence.'},
  {title:'Edward Hopper · Office at Night (1940)',caption:'Walker Art Center, Minneapolis',src:'https://walker-col.imgix.net/wac_7141.tif?dpr=1.5&fit=max&fm=jpg&h=1050&w=1440',url:'https://walkerart.org/collections/artworks/office-at-night',alt:'Office at Night by Edward Hopper',question:'What might the two people be thinking? What do you imagine happened before or will happen after this moment?'},
  {title:'Giorgio de Chirico · Mystery and Melancholy of a Street (1914)',caption:'Giorgio de Chirico, 1914',src:'https://hips.hearstapps.com/hmg-prod/images/tcx060124wgopnikessay-002-664e0b51e361b.jpg?resize=980%3A%2A',url:'https://www.townandcountrymag.com/leisure/travel-guide/a60870704/paris-secrets-mysteries/',alt:'Mystery and Melancholy of a Street by Giorgio de Chirico',question:'Why does the street feel strange or mysterious? What could be just outside the picture?'},
  {title:'Dorothea Tanning · Eine Kleine Nachtmusik (1943)',caption:'Dorothea Tanning, 1943',src:'https://admin.hungermag.com/app/uploads/2019/02/Dorothea-Tanning-Eine-Kleine-Nachtmusik-1943.jpg',url:'https://hungermag.com/editorial/step-inside-dorothea-tannings-stylishly-surreal-world',alt:'Eine Kleine Nachtmusik by Dorothea Tanning',question:'Is this scene a dream or a nightmare? Choose two details to explain your interpretation.'},
  {title:'Ernst Neizvestny · Monument to Nikita Khrushchev (1974)',caption:'Ernst Neizvestny · Novodevichy Cemetery, Moscow',src:'https://im2.kommersant.ru/Issues.photo/OGONIOK/2016/035/KOG_116674_00002_2_t214_224252.jpg',url:'https://www.kommersant.ru/doc/3075806',alt:'Black and white monument to Nikita Khrushchev by Ernst Neizvestny',question:'Why did the sculptor use both black and white stone? What might this contrast say about the person?'},
- {title:'Damir Muratov · Навсегда (Forever)',caption:'Damir Muratov · Навсегда (Forever) · Artwork supplied by Webilang',src:'assets/navsegda-damir-muratov.webp',url:'assets/navsegda-damir-muratov.webp',alt:'Black artwork with pale-yellow lines, Russian words and numbers, and a large orange handwritten title Навсегда',question:'Look at the lines, numbers and Russian words. Why might the artist use a code-like design? What could the title Forever mean here? Give two reasons.'}
+ {title:'Damir Muratov · Навсегда (Forever)',caption:'Damir Muratov · Навсегда (Forever) · Artwork supplied by Webilang',src:'assets/navsegda-damir-muratov.webp',url:'assets/navsegda-damir-muratov.webp',alt:'Black artwork with pale-yellow lines, Russian words and numbers, and a large orange handwritten title Навсегда',question:'Look at the lines, numbers and Russian words. Why might the artist use a code-like design? What could the title Forever mean here? Give two reasons.'},
+ {title:'René Magritte · The Lovers (1928)',caption:'Museum of Modern Art, New York · Gift of Richard S. Zeisler',src:"https://www.moma.org/media/W1siZiIsIjIxNTkyMSJdLFsicCIsImNvbnZlcnQiLCItcXVhbGl0eSA5MCAtcmVzaXplIDIwMDB4MjAwMFx1MDAzZSJdXQ.jpg?sha=8e30b17830fee6ac",url:'https://www.moma.org/collection/works/79933/',alt:'Two lovers kiss with their faces covered in white fabric',question:'Why might the two people be kissing with their faces covered? Does the painting suggest closeness or distance? Support your interpretation with two visual details.'}
 ];
 const interpretationDeck=[];
 let previousInterpretationIndex=-1;
@@ -160,13 +160,13 @@ function nextInterpretation(){
 }
 let currentInterpretation=null;
 // Five verified Christie's New York sale results, 18 May 2026. The price is hidden until Reveal.
-// These third-party images are remotely hosted and may be unavailable; the verified auction lot link remains.
+// Show the matching artwork inline; source links are optional references, not required for the activity.
 const pricePool=[
  {title:'Jackson Pollock · Number 7A, 1948',caption:'Christie’s · 18 May 2026',src:'https://cdn.sanity.io/images/2weebpkl/production/5f058ab723d0152379f3ba0e79c0c0eb91f4ef5d-2500x1407.jpg?w=1200',url:'https://www.christies.com/en/stories/20th-21st-century-new-york-auction-results-may-2026-711b4e1e516a402898ec8ba45f42123d',alt:'Jackson Pollock abstract drip painting Number 7A, 1948',price:'$181,185,000',question:'Guess the auction price of this Jackson Pollock painting. Why might people pay so much for abstract art? Do you think its value is justified?'},
- {title:'Mark Rothko · No. 15 (Two Greens and Red Stripe)',caption:'Christie’s · 18 May 2026',src:'https://cdn.prod.website-files.com/689dc29455dbd16c46eb50be/6a2a3335a11016d5d68d24a7_6a2a331516e60b1a80842375_photo.webp',url:'https://www.christies.com/en/lot/lot-6585784',alt:'Large dark green Rothko painting with a red stripe',price:'$98,385,000',question:'Guess what this Rothko painting sold for. What feelings can simple colours create? Would you pay a lot for it?'},
+ {title:'Mark Rothko · No. 15 (Two Greens and Red Stripe)',caption:'Christie’s · 18 May 2026',src:'https://resources.heni.com/e8a24f62-6a8d-40da-ad6e-88c7d6068117.jpg?format=webp&width=1024',url:'https://www.christies.com/en/lot/lot-6585784',alt:'Large dark green Rothko painting with a red stripe',price:'$98,385,000',question:'Guess what this Rothko painting sold for. What feelings can simple colours create? Would you pay a lot for it?'},
  {title:'Joan Miró · Portrait de Madame K. (1924)',caption:'Christie’s · 18 May 2026',src:'https://uploads0.wikiart.org/images/joan-miro/not_detected_227966.jpg!Large.jpg',url:'https://press.christies.com/christies-spring-marquee-week-totals-145-billion-highest-total-ever-for-may-marquee-week/',alt:'Surrealist Joan Miro portrait with geometric shapes and abstract lines',price:'$53,535,000',question:'Guess the auction price of this Miró portrait. Is it worth more than a realistic portrait? Why or why not?'},
- {title:'Roy Lichtenstein · Anxious Girl (1964)',caption:'Christie’s · 18 May 2026',src:'https://news.artnet.com/app/news-upload/2026/04/lichtenstein-1964-nurse-christies-2048x1651.jpg',url:'https://www.christies.com/en/lot/lot-6585787',alt:'Roy Lichtenstein pop-art painting of a worried blonde woman in comic style',price:'$46,060,000',question:'Guess what this Pop Art painting sold for. Why might a comic-style portrait cost millions of dollars?'},
- {title:'Cy Twombly · Untitled (1961)',caption:'Christie’s · 18 May 2026',src:'',url:'https://www.christies.com/en/lot/lot-6585783',alt:'Cy Twombly Untitled (1961) from the Agnes Gund collection',price:'$45,485,000',question:'Guess this Twombly painting’s auction price. Why might collectors value abstract marks and gestures? Explain.'}
+ {title:'Roy Lichtenstein · Anxious Girl (1964)',caption:'Christie’s · 18 May 2026',src:'https://resources.heni.com/0d51320b-0f43-47f9-97ee-22cd0bf2f198.jpg?format=webp&width=1024',url:'https://www.christies.com/en/lot/lot-6585787',alt:'Roy Lichtenstein pop-art painting of a worried blonde woman in comic style',price:'$46,060,000',question:'Guess what this Pop Art painting sold for. Why might a comic-style portrait cost millions of dollars?'},
+ {title:'Cy Twombly · Untitled (1961)',caption:'Christie’s · 18 May 2026',src:"https://resources.heni.com/91987734-61d1-4744-a457-b16d5bfb152a.jpg?format=webp&width=1024",url:'https://www.christies.com/en/lot/lot-6585783',alt:'Cy Twombly Untitled (1961) from the Agnes Gund collection',price:'$45,485,000',question:'Guess this Twombly painting’s auction price. Why might collectors value abstract marks and gestures? Explain.'}
 ];
 const priceDeck=[];let previousPriceIndex=-1,currentPriceArtwork=null;
 function nextPriceArtwork(){
@@ -181,7 +181,7 @@ function nextPriceArtwork(){
 const rouletteArtworkData={};
 function showAuctionPrice(){
  if(spin!==4||!currentPriceArtwork)return;
- const box=document.getElementById('roulettePriceReveal');box.hidden=!box.hidden;
+ const box=document.getElementById('roulettePriceReveal');box.hidden=!box.hidden;const source=document.getElementById('rouletteSource');source.hidden=box.hidden;if(box.hidden)source.open=false;
  document.getElementById('roulettePriceRevealButton').textContent=box.hidden?'Reveal actual auction price':'Hide auction price';
 }
 function anotherRouletteArtwork(){
@@ -190,29 +190,29 @@ function anotherRouletteArtwork(){
  else currentPriceArtwork=nextPriceArtwork();
  renderRouletteArtwork();resetTimer();
 }
-function updateRouletteArtwork(){
+function toggleRouletteArtworkZoom(force){const layout=document.querySelector('.art-roulette-layout');const btn=document.getElementById('rouletteArtworkZoom');if(!layout||!btn)return;const expanded=typeof force==='boolean'?force:!layout.classList.contains('artwork-expanded');layout.classList.toggle('artwork-expanded',expanded);btn.setAttribute('aria-expanded',String(expanded));btn.textContent=expanded?'Return to wheel ↙':'Enlarge artwork ⤢';}
+function updateRouletteArtwork(retry=false){
  const fig=document.getElementById('rouletteArtwork');if(!fig)return;
  const art=spin===3?currentInterpretation:spin===4?currentPriceArtwork:null;
- fig.classList.toggle('hide',!art);document.getElementById('rouletteArtworkNext').hidden=!art;
+ fig.classList.toggle('hide',!art);document.getElementById('rouletteArtworkNext').hidden=!art;if(!retry)toggleRouletteArtworkZoom(false);
  const priceBox=document.getElementById('roulettePriceTools');priceBox.hidden=spin!==4||!art;
  if(!art)return;
- const image=document.getElementById('rouletteArtworkImage');
- image.alt=art.alt;image.style.display=art.src?'block':'none';image.onerror=null;image.onload=null;
+ const image=document.getElementById('rouletteArtworkImage'),status=document.getElementById('rouletteImageStatus'),retryBtn=document.getElementById('rouletteImageRetry'),zoom=document.getElementById('rouletteArtworkZoom');
+ const sourceDetails=document.getElementById('rouletteSource');sourceDetails.open=false;sourceDetails.hidden=spin===4&&document.getElementById('roulettePriceReveal').hidden;image.alt=art.alt;image.style.display='';image.hidden=true;image.onerror=null;image.onload=null;zoom.hidden=true;retryBtn.hidden=true;fig.classList.remove('roulette-artwork-fallback');status.hidden=false;status.textContent='Loading artwork…';
  image.removeAttribute('src');if(art.src){
-  const sources=["https://walker-col.imgix.net/wac_7141.tif?dpr=1.5&fit=max&fm=jpg&h=1050&w=1440","https://hips.hearstapps.com/hmg-prod/images/tcx060124wgopnikessay-002-664e0b51e361b.jpg?resize=980%3A%2A","https://admin.hungermag.com/app/uploads/2019/02/Dorothea-Tanning-Eine-Kleine-Nachtmusik-1943.jpg","https://im2.kommersant.ru/Issues.photo/OGONIOK/2016/035/KOG_116674_00002_2_t214_224252.jpg","https://cdn.sanity.io/images/2weebpkl/production/5f058ab723d0152379f3ba0e79c0c0eb91f4ef5d-2500x1407.jpg?w=1200","https://cdn.prod.website-files.com/689dc29455dbd16c46eb50be/6a2a3335a11016d5d68d24a7_6a2a331516e60b1a80842375_photo.webp","https://uploads0.wikiart.org/images/joan-miro/not_detected_227966.jpg!Large.jpg","https://news.artnet.com/app/news-upload/2026/04/lichtenstein-1964-nurse-christies-2048x1651.jpg"];
-  const id=sources.indexOf(art.src),embedded=window.parent!==window;
-  const source=embedded&&id>=0?'/api/artlab-roulette-image?id='+id:art.src;
-  image.loading=embedded?'eager':'lazy';let triedOriginal=source===art.src;
-  image.onerror=()=>{if(!triedOriginal){triedOriginal=true;image.src=art.src;return;}image.style.display='none';fig.classList.add('roulette-artwork-fallback');};
-  image.onload=()=>{image.style.display='block';fig.classList.remove('roulette-artwork-fallback');};
+  const sources=["https://walker-col.imgix.net/wac_7141.tif?dpr=1.5&fit=max&fm=jpg&h=1050&w=1440","https://hips.hearstapps.com/hmg-prod/images/tcx060124wgopnikessay-002-664e0b51e361b.jpg?resize=980%3A%2A","https://admin.hungermag.com/app/uploads/2019/02/Dorothea-Tanning-Eine-Kleine-Nachtmusik-1943.jpg","https://im2.kommersant.ru/Issues.photo/OGONIOK/2016/035/KOG_116674_00002_2_t214_224252.jpg","https://cdn.sanity.io/images/2weebpkl/production/5f058ab723d0152379f3ba0e79c0c0eb91f4ef5d-2500x1407.jpg?w=1200","https://resources.heni.com/e8a24f62-6a8d-40da-ad6e-88c7d6068117.jpg?format=webp&width=1024","https://uploads0.wikiart.org/images/joan-miro/not_detected_227966.jpg!Large.jpg","https://resources.heni.com/0d51320b-0f43-47f9-97ee-22cd0bf2f198.jpg?format=webp&width=1024","https://resources.heni.com/91987734-61d1-4744-a457-b16d5bfb152a.jpg?format=webp&width=1024","https://www.moma.org/media/W1siZiIsIjIxNTkyMSJdLFsicCIsImNvbnZlcnQiLCItcXVhbGl0eSA5MCAtcmVzaXplIDIwMDB4MjAwMFx1MDAzZSJdXQ.jpg?sha=8e30b17830fee6ac"];
+  const id=sources.indexOf(art.src),source=id>=0?'/api/artlab-roulette-image?id='+id:art.src;
+  image.loading='eager';let triedOriginal=source===art.src;
+  image.onerror=()=>{if(!triedOriginal){triedOriginal=true;image.src=art.src;return;}image.hidden=true;zoom.hidden=true;retryBtn.hidden=false;status.hidden=false;status.textContent='Image temporarily unavailable. Retry or choose another artwork without leaving this page.';fig.classList.add('roulette-artwork-fallback');};
+  image.onload=()=>{image.hidden=false;zoom.hidden=false;retryBtn.hidden=true;status.hidden=true;fig.classList.remove('roulette-artwork-fallback');};
   image.src=source;
- }
+ }else{status.textContent='No image available. Choose another artwork.';}
  document.getElementById('rouletteArtworkTitle').textContent=art.title;
  document.getElementById('rouletteArtworkCaption').textContent=art.caption;
  document.getElementById('rouletteArtworkCredit').href=art.url;
- const price=document.getElementById('roulettePriceReveal');price.hidden=true;
+ const price=document.getElementById('roulettePriceReveal');if(!retry)price.hidden=true;sourceDetails.hidden=spin===4&&price.hidden;
  document.getElementById('roulettePriceAmount').textContent=art.price||'';
- document.getElementById('roulettePriceRevealButton').textContent='Reveal actual auction price';
+ document.getElementById('roulettePriceRevealButton').textContent=price.hidden?'Reveal actual auction price':'Hide auction price';
 }
 function renderRouletteArtwork(){
  const chosen=wheelTopics[spin];
