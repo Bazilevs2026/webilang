@@ -454,7 +454,7 @@ const remoteStates=new Map();
 let chatConnection=null,chatListener=null,chatGeneration=0,chatSending=false,chatJoined=false,chatHistoryTimer=0,lastShareSync=0,shareSyncBusy=false;const chatMessages=new Map(),chatDeleted=new Set();
 const SHARE_PREFIX='[Webilang screen permission v1] ';let shareRequestId='',shareDecision='idle',shareSending=false,shareApprovalGeneration=0,shareStopInFlight=false;const shareRequests=new Map();let sharePanelSignature='';let galleryListeners=[],gridConfigured=false,gridConfiguring=false;
 let lastRoomState='',lastPeerCount=0,chatRenderKey='',chatLastError='',chatSyncCount=0;
-const subscriptionAttempts=new Map();let subscriptionError='',subscriptionEpoch=0;
+const subscriptionAttempts=new Map(),screenAttempts=new Map();let subscriptionError='',screenSubscriptionError='',subscriptionEpoch=0;
 function msg(id,text,error=false){const el=$(id);el.textContent=text;el.classList.remove('hidden');el.classList.toggle('error',error);}
 function loadSdk(){if(typeof window.RealtimeKitClient?.init==='function')return Promise.resolve();return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@cloudflare/realtimekit@2.2.0/dist/browser.js';s.async=true;const timer=setTimeout(()=>reject(Error('Video SDK load timed out')),20000);s.onload=()=>{clearTimeout(timer);typeof window.RealtimeKitClient?.init==='function'?resolve():reject(Error('Video SDK unavailable'));};s.onerror=()=>{clearTimeout(timer);reject(Error('Could not load video SDK'));};document.head.append(s);});}
 async function checkTeacher(){
@@ -711,7 +711,8 @@ function mountGallery(){
  const presentationHeader=document.createElement('div');presentationHeader.className='presentation-header';
  const presentationText=document.createElement('div');presentationText.innerHTML='<strong>Screen</strong><span id="presentationOwner"></span>';
  const previewButton=document.createElement('button');previewButton.type='button';previewButton.id='presentationPreview';previewButton.className='secondary hidden';previewButton.textContent='Show my shared screen';previewButton.onclick=()=>{showOwnPresentation=!showOwnPresentation;refreshGallery();};
- presentationHeader.append(presentationText,previewButton);
+ const retry=document.createElement('button');retry.type='button';retry.id='presentationRetry';retry.className='secondary hidden';retry.textContent='Reconnect shared screen';retry.onclick=()=>void reconnectSharedScreens();
+ presentationHeader.append(presentationText,previewButton,retry);
  screenGrid=document.createElement('div');screenGrid.className='screen-grid hidden';presentationStage.append(presentationHeader,screenGrid);
  camGrid=document.createElement('div');camGrid.className='camera-grid';
  gallery.append(presentationStage,top,camGrid);window.classroomLayout?.mountScreenDivider(gallery,presentationStage,camGrid);$('video').append(gallery);nativeMode=false;$('video').classList.add('custom-mode');$('nativeView').textContent='Native meeting controls';
@@ -723,9 +724,9 @@ function connectGalleryEvents(){
   on(map,'videoUpdate',(p,data)=>{if(!p?.id)return;const d=data||p;if(typeof d.videoEnabled==='boolean'){remoteStates.set(p.id,{enabled:d.videoEnabled,track:d.videoTrack||null});}updateShare();});
   on(map,'participantJoined',()=>updateShare());
   on(map,'participantLeft',()=>updateShare());
-  on(map,'screenShareUpdate',()=>updateShare());on(map,'audioUpdate',()=>updateShare());
+  on(map,'screenShareUpdate',(p,data)=>{const id=p?.id||data?.id;if(id)screenAttempts.delete(id);updateShare();});on(map,'audioUpdate',()=>updateShare());
  }
- on(api.self,'videoUpdate',()=>{stabilityNativeIntent('video');updateShare();});on(api.self,'audioUpdate',()=>{stabilityNativeIntent('audio');updateShare();});on(api.self,'screenShareUpdate',()=>updateShare());on(api.self,'roomJoined',()=>{gridConfigured=false;subscriptionAttempts.clear();lastShareSync=0;updateShare();});on(api.participants,'viewModeChanged',()=>{gridConfigured=false;subscriptionAttempts.clear();});
+ on(api.self,'videoUpdate',()=>{stabilityNativeIntent('video');updateShare();});on(api.self,'audioUpdate',()=>{stabilityNativeIntent('audio');updateShare();});on(api.self,'screenShareUpdate',()=>updateShare());on(api.self,'roomJoined',()=>{gridConfigured=false;subscriptionAttempts.clear();screenAttempts.clear();lastShareSync=0;updateShare();});on(api.participants,'viewModeChanged',()=>{gridConfigured=false;subscriptionAttempts.clear();screenAttempts.clear();});
 }
 // One owner for subscription selection. For small groups, receive all four media kinds
 // from each joined peer, regardless of speaking activity or presentation state.
@@ -737,23 +738,43 @@ function subscriptionPlan(peers,attempts,now){
   p.screenShareEnabled===true&&p.screenShareTracks?.video?.readyState!=='live'
  ))).map(p=>p.id);
 }
-async function configureSmallGroup(force=false){
+function remoteScreenState(p,videoPeer,screenPeer,audioPeer){
+ const wrappers=[p,videoPeer,screenPeer,audioPeer].filter(Boolean);
+ const enabled=!!screenPeer||wrappers.some(x=>x.screenShareEnabled===true);
+ const tracks=wrappers.map(x=>x.screenShareTracks?.video).filter(t=>t?.readyState==='live'&&t.enabled!==false);
+ const track=tracks.find(t=>t.muted!==true)||tracks[0]||null;
+ return {enabled,track};
+}
+function screenSubscriptionPlan(states,attempts,now){
+ return states.filter(x=>x.id&&x.enabled&&(!x.track||x.track.muted===true)&&(!attempts.has(x.id)||now-attempts.get(x.id)>=3000)).map(x=>x.id);
+}
+async function reconnectSharedScreens(){
+ if(!api?.self||gridConfiguring||api.self.roomState!=='joined')return;
+ screenAttempts.clear();screenSubscriptionError='';
+ for(const key of tiles.keys())if(key.endsWith(':screen')&&!key.startsWith('self:'))dropTile(key);
+ await configureSmallGroup(false,true);refreshGallery();
+}
+async function configureSmallGroup(force=false,forceScreen=false){
  if(gridConfiguring||!api?.participants||api.self?.roomState!=='joined')return;
  const client=api,participants=client.participants,epoch=subscriptionEpoch;
  if(typeof participants.subscribe!=='function'||typeof participants.setViewMode!=='function'){subscriptionError='Manual subscriptions unavailable in this SDK';return;}
  gridConfiguring=true;
  try{
-  if(participants.viewMode!=='MANUAL'){await participants.setViewMode('MANUAL');subscriptionAttempts.clear();}
+  if(participants.viewMode!=='MANUAL'){await participants.setViewMode('MANUAL');subscriptionAttempts.clear();screenAttempts.clear();}
   if(client!==api||epoch!==subscriptionEpoch)return;
-  const peers=sharePeers(),ids=new Set(peers.map(p=>p.id));for(const id of subscriptionAttempts.keys())if(!ids.has(id))subscriptionAttempts.delete(id);
-  if(force){subscriptionAttempts.clear();const resetIds=peers.map(p=>p.id);if(resetIds.length&&typeof participants.unsubscribe==='function')await participants.unsubscribe(resetIds);if(client!==api||epoch!==subscriptionEpoch)return;}
+  const peers=sharePeers(),ids=new Set(peers.map(p=>p.id));for(const id of subscriptionAttempts.keys())if(!ids.has(id))subscriptionAttempts.delete(id);for(const id of screenAttempts.keys())if(!ids.has(id))screenAttempts.delete(id);
+  if(force){subscriptionAttempts.clear();screenAttempts.clear();const resetIds=peers.map(p=>p.id);if(resetIds.length&&typeof participants.unsubscribe==='function')await participants.unsubscribe(resetIds);if(client!==api||epoch!==subscriptionEpoch)return;}
   // Join events can fire during subscribe; serialize and retry only missing media, not every frame.
   const byId=new Map((participants.videoSubscribed?.toArray?.()||[]).map(p=>[p.id,p]));
   const audioById=new Map((participants.audioSubscribed?.toArray?.()||[]).map(p=>[p.id,p]));
   const screenById=new Map((participants.screenShares?.toArray?.()||[]).map(p=>[p.id,p]));
-  const view=peers.map(p=>({id:p.id,videoEnabled:p.videoEnabled,videoTrack:byId.get(p.id)?.videoTrack||p.videoTrack,audioEnabled:p.audioEnabled,audioTrack:audioById.get(p.id)?.audioTrack||p.audioTrack,screenShareEnabled:p.screenShareEnabled,screenShareTracks:screenById.get(p.id)?.screenShareTracks||byId.get(p.id)?.screenShareTracks||p.screenShareTracks}));
+  const view=peers.map(p=>({id:p.id,videoEnabled:p.videoEnabled,videoTrack:byId.get(p.id)?.videoTrack||p.videoTrack,audioEnabled:p.audioEnabled,audioTrack:audioById.get(p.id)?.audioTrack||p.audioTrack}));
+  const screens=peers.map(p=>({id:p.id,...remoteScreenState(p,byId.get(p.id),screenById.get(p.id),audioById.get(p.id))}));for(const p of screens)if(!p.enabled)screenAttempts.delete(p.id);
   const now=Date.now(),needed=subscriptionPlan(view,subscriptionAttempts,now);
   if(needed.length){for(const id of needed)subscriptionAttempts.set(id,now);await participants.subscribe(needed,['audio','video','screenshareAudio','screenshareVideo']);}
+  if(client!==api||epoch!==subscriptionEpoch)return;
+  const missing=forceScreen?screens.filter(x=>x.enabled).map(x=>x.id):screenSubscriptionPlan(screens,screenAttempts,now);
+  if(missing.length){for(const id of missing)screenAttempts.set(id,now);try{if(forceScreen&&typeof participants.unsubscribe==='function')await participants.unsubscribe(missing,['screenshareVideo','screenshareAudio']);if(client!==api||epoch!==subscriptionEpoch)return;await participants.subscribe(missing,['screenshareVideo','screenshareAudio']);screenSubscriptionError='';}catch(e){if(client===api&&epoch===subscriptionEpoch)screenSubscriptionError=String(e.message||e).slice(0,120);}}
   if(client===api&&epoch===subscriptionEpoch){gridConfigured=true;subscriptionError='';}
  }catch(e){if(client===api&&epoch===subscriptionEpoch){subscriptionError=String(e.message||e).slice(0,120);console.warn('Classroom media subscriptions',e);}}
  finally{if(client===api&&epoch===subscriptionEpoch)gridConfiguring=false;}
@@ -763,7 +784,7 @@ function detachTile(t){
  t.registered=false;t.owner=null;t.video.srcObject=null;t.track=null;t.mode='none';
 }
 function dropTile(key){const t=tiles.get(key);if(!t)return;detachTile(t);t.node.remove();tiles.delete(key);}
-function bindTile(participant,local,screen,joinedPeer=participant,subscribed=true){
+function bindTile(participant,local,screen,joinedPeer=participant,subscribed=true,screenState=null){
  const key=(local?'self':String(joinedPeer.id))+(screen?':screen':':camera');
  let t=tiles.get(key);
  if(!t){
@@ -776,10 +797,10 @@ function bindTile(participant,local,screen,joinedPeer=participant,subscribed=tru
  }
  // Keep the same video element for a participant ID. SDK participant wrappers can change.
  // Use the canonical joined participant for SDK registration, not a subscription-list wrapper.
- const source=local||screen?participant:joinedPeer;
- const candidates=screen?[participant.screenShareTracks?.video,source.screenShareTracks?.video]:[participant.videoTrack,source.videoTrack];
+ const source=local?participant:joinedPeer;
+ const candidates=screen?[screenState?.track,participant.screenShareTracks?.video,source.screenShareTracks?.video]:[participant.videoTrack,source.videoTrack];
  const track=candidates.find(x=>x?.readyState==='live'&&x.muted!==true&&x.enabled!==false)||candidates.find(x=>x?.readyState==='live')||null;
- const enabled=screen?!!(participant.screenShareEnabled||source.screenShareEnabled):(source.videoEnabled===true||participant.videoEnabled===true);
+ const enabled=screen?(screenState?screenState.enabled:!!(participant.screenShareEnabled||source.screenShareEnabled)):(source.videoEnabled===true||participant.videoEnabled===true);
  const name=local?'You':String(source.name||participant.name||'Participant').slice(0,60);
  t.label.textContent=name+(screen?' · shared screen':'')+(!screen&&source.audioEnabled!==true?' · mic off':'');t.node.dataset.tileKey=key;if(!screen&&!local){t.node.dataset.remote='true';if(!t.focusButton){const b=document.createElement('button');b.type='button';b.className='wl-tile-focus';b.textContent='⤢';b.setAttribute('aria-label','Focus participant');b.title='Focus participant';b.onclick=e=>{e.stopPropagation();window.classroomLayout?.focus(key);};t.focusButton=b;t.node.append(b);const pip=document.createElement('button');pip.type='button';pip.className='wl-tile-pip';pip.textContent='▣';pip.title='Floating video';pip.setAttribute('aria-label','Open floating video');pip.onclick=e=>{e.stopPropagation();window.classroomLayout?.pip(key);};t.node.append(pip);}}
  if(!screen&&!local&&/^(Chaz|Kostya|Nova) \(AI\)$/i.test(name)){
@@ -808,7 +829,7 @@ function bindTile(participant,local,screen,joinedPeer=participant,subscribed=tru
  const stalled=now-(t.lastFrameAt||t.attachedAt)>3000;
  // Do not mix SDK registration and direct MediaStream ownership of one element.
  // If registration produces no decoded frames, detach once and use the actual received track.
- if(track&&(t.mode==='none'||t.mode==='sdk'&&(local||stalled)||t.mode==='direct'&&(t.track!==track||current!==track))){
+ if(track&&(t.mode==='none'||t.mode==='sdk'&&(local||screen||stalled)||t.mode==='direct'&&(t.track!==track||current!==track))){
   detachTile(t);try{t.video.srcObject=new MediaStream([track]);t.track=track;t.mode='direct';t.attachedAt=now;t.lastFrameAt=0;t.lastTime=-1;t.error='';}catch(e){t.error=String(e.message||e);}
  }
  if(t.mode==='direct'&&track&&stalled&&now-t.attachedAt>7000){
@@ -819,7 +840,7 @@ function bindTile(participant,local,screen,joinedPeer=participant,subscribed=tru
  const rendering=t.video.readyState>=2&&t.video.videoWidth>0&&t.lastFrameAt>0&&now-t.lastFrameAt<4000;
  // Keep the video visible during startup so browsers can decode it.
  t.video.style.visibility='visible';t.placeholder.classList.toggle('hidden',rendering);
- t.placeholder.textContent=t.error?'Video unavailable · check Settings':'Connecting video…';
+ t.placeholder.textContent=screen?(t.error||screenSubscriptionError?'Shared screen unavailable · reconnect shared screen':'Connecting shared screen…'):t.error?'Video unavailable · check Settings':'Connecting video…';
  t.node.title=name+' · '+t.mode+' · Track: '+(track?.readyState||'none')+' · Muted: '+String(track?.muted??'unknown')+' · Decoded: '+t.video.videoWidth+'×'+t.video.videoHeight+' · '+(rendering?'playing':'waiting');
  return key;
 }
@@ -828,19 +849,20 @@ function refreshGallery(){
  const self=api.self,peers=(api.participants?.joined?.toArray?.()||[]).filter(p=>p&&p.id!==self.id),wanted=new Set();
  const subMap=api.participants?.videoSubscribed||api.participants?.active;
  const subscribedPeers=subMap?.toArray?.()||[];const subs=new Map(subscribedPeers.map(p=>[p.id,p]));const participants=[self,...peers];
- const sharingPeers=api.participants?.screenShares?.toArray?.()||[],shareMap=new Map(sharingPeers.map(p=>[p.id,p]));
+ const sharingPeers=api.participants?.screenShares?.toArray?.()||[],shareMap=new Map(sharingPeers.map(p=>[p.id,p]));const audioMap=new Map((api.participants?.audioSubscribed?.toArray?.()||[]).map(p=>[p.id,p]));
  const activeIds=new Set(peers.map(p=>p.id));for(const id of remoteStates.keys())if(!activeIds.has(id))remoteStates.delete(id);
  const ownShare=self.screenShareEnabled===true;if(!ownShare&&wasSharing)showOwnPresentation=false;wasSharing=ownShare;
  let screens=0,visibleScreens=0;const presenters=[];
  wanted.add(bindTile(self,true,false));if(ownShare){screens++;presenters.push('You are sharing');if(showOwnPresentation){wanted.add(bindTile(self,true,true));visibleScreens++;}}
- for(const p of peers){const received=subs.get(p.id),subscribed=!subMap||!!received,source=received||p;wanted.add(bindTile(source,false,false,p,subscribed));const shared=shareMap.get(p.id);if(shared||source.screenShareEnabled===true||p.screenShareEnabled===true){wanted.add(bindTile(shared||source,false,true,p,true));screens++;visibleScreens++;presenters.push(String(p.name||source.name||'Participant').slice(0,60)+' is presenting');}}
+ for(const p of peers){const received=subs.get(p.id),subscribed=!subMap||!!received,source=received||p;wanted.add(bindTile(source,false,false,p,subscribed));const shared=shareMap.get(p.id),state=remoteScreenState(p,received,shared,audioMap.get(p.id));if(state.enabled){wanted.add(bindTile(shared||source,false,true,p,true,state));screens++;visibleScreens++;presenters.push(String(p.name||source.name||'Participant').slice(0,60)+' is presenting');}}
  for(const key of tiles.keys())if(!wanted.has(key))dropTile(key);
  presentationStage.classList.toggle('hidden',!screens);presentationStage.classList.toggle('preview-hidden',!visibleScreens);
  screenGrid.classList.toggle('hidden',!visibleScreens);gallery.classList.toggle('has-screen',!!visibleScreens);
  $('presentationOwner').textContent=presenters.join(' · ')+(ownShare&&!showOwnPresentation?' · Your students can see your shared screen.':'');
+ $('presentationRetry').classList.toggle('hidden',!peers.some(p=>remoteScreenState(p,subs.get(p.id),shareMap.get(p.id),audioMap.get(p.id)).enabled));$('presentationRetry').disabled=gridConfiguring;
  $('presentationPreview').classList.toggle('hidden',!ownShare);$('presentationPreview').textContent=showOwnPresentation?'Hide my shared screen':'Show my shared screen';
  $('galleryCount').textContent=participants.length+' participant'+(participants.length===1?'':'s');$('wlParticipantCount').textContent=$('galleryCount').textContent;const n=Math.max(1,participants.length),cols=n===1?1:n===2?2:Math.ceil(Math.sqrt(n));camGrid.style.setProperty('--wl-count',String(n));camGrid.style.setProperty('--wl-cols',String(cols));camGrid.style.setProperty('--wl-rows',String(Math.ceil(n/cols)));
- window.classroomLayout?.galleryChanged(peers,!!visibleScreens,ownShare);$('mediaDiagnostic').textContent='Participants: '+participants.length+' · Your camera: '+(self.videoEnabled?'on':'off')+' · Video track: '+(self.videoTrack?.readyState||'none')+' · Mic: '+(self.audioEnabled?'on':'off')+' · Mode: '+String(api.participants?.viewMode||'unknown')+(subscriptionError?' · Subscription error: '+subscriptionError:'')+' · Screen shares: '+screens+' · Remote video subscriptions: '+(subMap?subscribedPeers.length: 'unknown')+(peers.length?' / '+peers.length+' · '+peers.map(p=>{const a=subs.get(p.id)||p;return String(p.name||'Participant').slice(0,28)+': '+String(p.videoEnabled===true||a.videoEnabled===true)+' / '+(a.videoTrack?.readyState||p.videoTrack?.readyState||'no track')+' / '+(tiles.get(String(p.id)+':camera')?.video.videoWidth||0)+'px / '+(tiles.get(String(p.id)+':camera')?.mode||'none');}).join(' | '):'');
+ window.classroomLayout?.galleryChanged(peers,!!visibleScreens,ownShare);$('mediaDiagnostic').textContent='Participants: '+participants.length+' · Your camera: '+(self.videoEnabled?'on':'off')+' · Video track: '+(self.videoTrack?.readyState||'none')+' · Mic: '+(self.audioEnabled?'on':'off')+' · Mode: '+String(api.participants?.viewMode||'unknown')+(subscriptionError?' · Subscription error: '+subscriptionError:'')+' · Screen shares: '+screens+(screenSubscriptionError?' · Screen subscription error: '+screenSubscriptionError:'')+' · Remote video subscriptions: '+(subMap?subscribedPeers.length: 'unknown')+(peers.length?' / '+peers.length+' · '+peers.map(p=>{const a=subs.get(p.id)||p;return String(p.name||'Participant').slice(0,28)+': '+String(p.videoEnabled===true||a.videoEnabled===true)+' / '+(a.videoTrack?.readyState||p.videoTrack?.readyState||'no track')+' / '+(tiles.get(String(p.id)+':camera')?.video.videoWidth||0)+'px / '+(tiles.get(String(p.id)+':camera')?.mode||'none');}).join(' | '):'');
 }
 function applyRecordingConfig(result){recordedRoom=result.recorded===true;recordingMode=result.recordingMode||(recordedRoom?'auto':'off');transcriptEnabled=result.transcript===true;recordingState='UNKNOWN';recordLastCheck=0;++recordEpoch;}
 function renderRecording(){if(!recordedRoom)return;const labels={UNKNOWN:'Checking recording status',IDLE:'Recording not started',INVOKED:'Recording starting…',RECORDING:'● Recording in progress',PAUSED:'Recording paused',UPLOADING:'Recording processing',UPLOADED:'Recording stopped',ERRORED:'Recording error'};$('recordState').textContent=labels[recordingState]||'Recording status: '+recordingState;$('recordExplanation').textContent=(recordingMode==='auto'?'Automatic recording mode. ':'Manual recording mode. ')+(transcriptEnabled?'Full-session transcription is enabled, even while video recording is paused.':'Automatic full-session transcription is off.');const ready=!guest&&!recordRequestBusy&&api?.self?.roomState==='joined';$('recordStart').disabled=!ready||!['IDLE','UPLOADED','ERRORED'].includes(recordingState);$('recordPause').disabled=!ready||recordingState!=='RECORDING';$('recordResume').disabled=!ready||recordingState!=='PAUSED';$('recordStop').disabled=!ready||!['RECORDING','PAUSED'].includes(recordingState);}
@@ -926,7 +948,7 @@ $('restoreAudio').onclick=async()=>{
  }finally{audioSwitching=false;lastAudioRefresh=0;updateShare();}
 };
 $('reconnectRoom').onclick=async()=>{if(!api||busy||privateAI)return;await $('leave').onclick();$('join').click();};
-function clearGallery(){stabilityStop();window.classroomNativePresentation?.reset();window.classroomTeachAI?.reset();window.classroomLearnerMemory?.reset();window.classroomFollow?.reset();window.classroomLayout?.reset();window.classroomMaterials?.reset();$('room').classList.remove('live-connected');++recordEpoch;recordLastCheck=0;recordingState='UNKNOWN';renderRecording();lastRoomState='';lastPeerCount=0;clearClassroomAudio();disconnectChat();$('classroomWorkspace').classList.add('hidden');for(const off of galleryListeners)off();galleryListeners=[];remoteStates.clear();++subscriptionEpoch;subscriptionAttempts.clear();subscriptionError='';gridConfigured=false;gridConfiguring=false;for(const key of tiles.keys())dropTile(key);gallery=null;camGrid=null;screenGrid=null;presentationStage=null;showOwnPresentation=false;wasSharing=false;nativeMode=false;$('video').classList.remove('custom-mode');$('mediaDiagnostic').textContent='Video diagnostics will appear after joining.';}
+function clearGallery(){stabilityStop();window.classroomNativePresentation?.reset();window.classroomTeachAI?.reset();window.classroomLearnerMemory?.reset();window.classroomFollow?.reset();window.classroomLayout?.reset();window.classroomMaterials?.reset();$('room').classList.remove('live-connected');++recordEpoch;recordLastCheck=0;recordingState='UNKNOWN';renderRecording();lastRoomState='';lastPeerCount=0;clearClassroomAudio();disconnectChat();$('classroomWorkspace').classList.add('hidden');for(const off of galleryListeners)off();galleryListeners=[];remoteStates.clear();++subscriptionEpoch;subscriptionAttempts.clear();screenAttempts.clear();subscriptionError='';screenSubscriptionError='';gridConfigured=false;gridConfiguring=false;for(const key of tiles.keys())dropTile(key);gallery=null;camGrid=null;screenGrid=null;presentationStage=null;showOwnPresentation=false;wasSharing=false;nativeMode=false;$('video').classList.remove('custom-mode');$('mediaDiagnostic').textContent='Video diagnostics will appear after joining.';}
 $('shareScreen').onclick=async()=>{
  if(!api?.self||api.self.roomState!=='joined'||shareStarting)return;
  if(!browserCanShare()){showShareNotice(shareUnavailableMessage(),true);return;}
