@@ -7,7 +7,7 @@
  const localGrant=()=>window.classroomMobileShare?.nativeLocal?.()||null;
  const hostGrant=()=>window.classroomMobileShare?.nativeHost?.()||null;
  const same=(a,b)=>!!a&&!!b&&a.id===b.id&&a.epoch===b.epoch&&a.module===b.module&&a.peerId===b.peerId;
- let channel=null,timer=0,renderPromises=new WeakMap(),captureBusy=false,epoch=0,frameSeq=0,lastSent=0,lastAttempt=0,lastImage='',lastGrant=null,latest=null,pending=null,highest=0,pointer=null,docSeen=null,docCleanup=[],lastError='',hostKey=null,previousDisplay=null,ackAt=0,ackSeq=0,sentSeq=0,receivedParts=0,receivedAt=0,receiveError='',captureState='Connecting',sendError='',retryAt=0;
+ let channel=null,timer=0,renderPromises=new WeakMap(),captureBusy=false,epoch=0,frameSeq=0,lastSent=0,lastAttempt=0,lastImage='',lastGrant=null,latest=null,pending=null,highest=0,pointer=null,docSeen=null,docCleanup=[],lastError='',hostKey=null,previousDisplay=null,ackAt=0,ackSeq=0,sentSeq=0,receivedParts=0,receivedAt=0,receiveError='',captureState='Connecting',sendError='',retryAt=0,navLatest=null,navSeq=0,navSig='',navSent=0,navBusy=false,navApplied='',grantStarted=0;
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const status=document.createElement('span');status.id='wlNativeStatus';status.className='muted hidden';status.setAttribute('role','status');
  const stop=document.createElement('button');stop.type='button';stop.className='secondary hidden';stop.id='wlNativeStop';stop.textContent='Stop presenting';
@@ -32,6 +32,30 @@
  if(typeof ResizeObserver==='function')new ResizeObserver(sizeImage).observe(viewer);
  window.addEventListener('resize',sizeImage);
  function restoreFrame(){if(previousDisplay){const [value,priority]=previousDisplay;frame.style.removeProperty('display');if(value)frame.style.setProperty('display',value,priority);previousDisplay=null;}viewer.style.display='none';viewer.classList.add('hidden');image.removeAttribute('src');image.style.display='none';}
+ function navigationData(g){
+  try{const d=frame.contentDocument,w=frame.contentWindow,v=window.classroomMaterials?.moduleView?.();if(document.visibilityState==='hidden'||!d||!w||w.location.origin!==location.origin||!v||v.privateView||!v.id||!v.roots?.length)return null;const root=d.scrollingElement;if(!root)return null;const max=Math.max(0,root.scrollHeight-w.innerHeight);return {section:String(v.id),ratio:max?Math.max(0,Math.min(1,root.scrollTop/max)):0};}catch{return null;}
+ }
+ async function sendNavigation(g){
+  const now=Date.now();if(navBusy||now-grantStarted<3000||now-navSent<4000||ackAt&&now-ackAt<STALE||api?.self?.screenShareEnabled===true)return;
+  const n=navigationData(g);if(!n)return;
+  const sig=n.section+':'+Math.round(n.ratio*100);if(sig===navSig&&now-navSent<12000)return;
+  navBusy=true;navSent=now;const token=epoch;try{const ok=await window.classroomMobileShare?.sendNavigation?.(g,n.section,n.ratio,++navSeq);if(ok&&token===epoch)navSig=sig;}catch(e){if(token===epoch)sendError='Navigation relay: '+String(e?.message||e).slice(0,80);}finally{navBusy=false;}
+ }
+ function receiveNavigation(p,sender){
+  const g=hostGrant();if(!g||g.id!==p.id||g.epoch!==p.epoch||g.module!==p.module||!sharePeers().some(peer=>peer.id===g.peerId&&identityMatches(peer,sender)))return;
+  navLatest={...p,peerId:g.peerId,at:Date.now()};updateUI();
+ }
+ function applyNavigation(g){
+  if(!navLatest||!same(navLatest,g)||Date.now()-navLatest.at>18000)return false;
+  try{const d=frame.contentDocument,w=frame.contentWindow,state=window.classroomMaterials?.viewState?.(),V=window.WebilangModuleView;if(!d?.body||w.location.origin!==location.origin||!V||!state)return false;
+   if(!V.switchTo(d,state,navLatest.section))return false;
+   const v=V.view(d,state);if(!v||v.privateView||v.id!==navLatest.section)return false;
+   const key=navLatest.id+':'+navLatest.epoch+':'+navLatest.navSeq;
+   if(navApplied!==key){const root=d.scrollingElement;if(!root)return false;w.scrollTo(0,navLatest.ratio*Math.max(0,root.scrollHeight-w.innerHeight));navApplied=key;}
+   return true;
+  }catch{return false;}
+ }
+ function withDeadline(promise,ms){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Lesson image rendering timed out')),ms);})]).finally(()=>clearTimeout(timer));}
  function updateUI(){
   const local=localGrant(),g=hostGrant(),remote=host()&&g&&!el('room').classList.contains('remote-screen-open')&&!el('room').classList.contains('attachment-open');
   const presenting=!!local&&guest;el('room').classList.toggle('wl-native-presenting',presenting);el('room').classList.toggle('wl-native-view',!!remote);
@@ -41,7 +65,7 @@
   if(!remote){shownGrant=null;restoreFrame();return;}
   if(!same(shownGrant,g)){shownGrant=g;fitAll=false;fit.textContent='Fit all';fit.setAttribute('aria-pressed','false');viewer.scrollLeft=0;viewer.scrollTop=0;if(!el('dock-mobile-share').classList.contains('hidden'))window.classroomLayout?.openPanel('');}
   const ok=latest&&same(latest.grant,g)&&latest.image&&Date.now()-latest.at<STALE;
-  if(!ok){restoreFrame();diagnostic.textContent+=' · Showing local module preview, not the student’s screen.';return;}
+  if(!ok){restoreFrame();const nav=applyNavigation(g);diagnostic.textContent+=nav?' · Following student’s lesson navigation (not live pixels).':' · Local module preview only; awaiting student navigation.';return;}
   if(!previousDisplay)previousDisplay=[frame.style.getPropertyValue('display'),frame.style.getPropertyPriority('display')];
   frame.style.setProperty('display','none','important');viewer.classList.remove('hidden');viewer.style.display='block';
   if(ok){if(image.getAttribute('src')!==latest.image)image.src=latest.image;image.style.display='block';notice.style.display='none';sizeImage();}
@@ -110,7 +134,7 @@
   const sw=w.innerWidth,sh=w.innerHeight,sx=w.scrollX,sy=w.scrollY,scale=Math.min(1,900/Math.max(sw,sh));
   const rects=[];try{const selection=w.getSelection();if(selection&&!selection.isCollapsed&&selection.rangeCount===1){const r=selection.getRangeAt(0);if(roots.some(x=>x.contains(r.startContainer)&&x.contains(r.endContainer))&&!r.startContainer.parentElement?.closest(privateSelector)&&!r.endContainer.parentElement?.closest(privateSelector))for(const b of [...r.getClientRects()].slice(0,40))rects.push({x:b.left,y:b.top,w:b.width,h:b.height});}}catch{}
   const saved=roots.map(r=>[r,r.getAttribute('data-wl-native-public')]);for(const r of roots)r.setAttribute('data-wl-native-public','1');
-  let canvas;try{canvas=await render(d.documentElement,{x:sx,y:sy,width:sw,height:sh,windowWidth:sw,windowHeight:sh,scrollX:sx,scrollY:sy,scale,backgroundColor:'#ffffff',removeContainer:true,useCORS:true,allowTaint:false,logging:false,imageTimeout:2500,onclone:maskClone});}
+  let canvas;try{canvas=await withDeadline(render(d.documentElement,{x:sx,y:sy,width:sw,height:sh,windowWidth:sw,windowHeight:sh,scrollX:sx,scrollY:sy,scale,backgroundColor:'#ffffff',removeContainer:true,useCORS:true,allowTaint:false,logging:false,imageTimeout:2500,onclone:maskClone}),12000);}
   finally{for(const [r,a] of saved){if(a===null)r.removeAttribute('data-wl-native-public');else r.setAttribute('data-wl-native-public',a);}}
   if(token!==epoch||!same(localGrant(),g)||frame.contentDocument!==d||window.classroomMaterials?.moduleView?.()?.id!==v.id||!canvas?.width||!canvas.height)return null;
   const c=canvas.getContext('2d'),rx=canvas.width/sw,ry=canvas.height/sh;if(!c)return null;
@@ -122,7 +146,7 @@
   const c=channel,target={participantIds:[g.peerId]},seq=++frameSeq,parts=data?Math.ceil(data.length/CHUNK):1;if(parts>PARTS)throw Error('Frame too large');
   for(let i=0;i<parts;i++){
    if(token!==epoch||c!==channel||!same(localGrant(),g)||api?.self?.screenShareEnabled===true)return false;
-   await c.broadcastMessage(TYPE,{packet:JSON.stringify({v:1,id:g.id,epoch:g.epoch,module:g.module,seq,part:i,total:parts,data:data?data.slice(i*CHUNK,(i+1)*CHUNK):'',paused:!data})},target);
+   await withDeadline(c.broadcastMessage(TYPE,{packet:JSON.stringify({v:1,id:g.id,epoch:g.epoch,module:g.module,seq,part:i,total:parts,data:data?data.slice(i*CHUNK,(i+1)*CHUNK):'',paused:!data})},target),5000);
    if(i+1<parts)await sleep(350);
   }sentSeq=seq;return true;
  }
@@ -155,13 +179,13 @@
  }
  function pulse(){
   const g=localGrant(),h=hostGrant();
-  if(!same(lastGrant,g)&&!(lastGrant===null&&g===null)){++epoch;lastGrant=g;lastSent=0;lastAttempt=0;lastImage='';lastError='';ackAt=0;ackSeq=0;sentSeq=0;captureState='Connecting';sendError='';clearDoc();}
-  if(!h||!same(hostKey,h)){hostKey=h;latest=null;pending=null;highest=0;receivedParts=0;receivedAt=0;receiveError='';retryAt=0;}
-  if(g)void capture(g);updateUI();
+  if(!same(lastGrant,g)&&!(lastGrant===null&&g===null)){++epoch;lastGrant=g;lastSent=0;lastAttempt=0;lastImage='';lastError='';ackAt=0;ackSeq=0;sentSeq=0;captureState='Connecting';sendError='';navSeq=0;navSig='';navSent=0;grantStarted=Date.now();clearDoc();}
+  if(!h||!same(hostKey,h)){hostKey=h;latest=null;pending=null;highest=0;receivedParts=0;receivedAt=0;receiveError='';retryAt=0;navLatest=null;navApplied='';}
+  if(g){void sendNavigation(g);void capture(g);}updateUI();
  }
- function reset(){shownGrant=null;fit.classList.add('hidden');el('room').classList.remove('wl-native-presenting','wl-native-view');++epoch;clearInterval(timer);timer=0;if(channel){try{channel.off('broadcastedMessage',received);}catch{channel.removeListener?.('broadcastedMessage',received);}}channel=null;lastGrant=null;hostKey=null;latest=null;pending=null;highest=0;lastSent=0;lastAttempt=0;lastImage='';lastError='';ackAt=0;ackSeq=0;sentSeq=0;receivedParts=0;receivedAt=0;receiveError='';sendError='';captureState='Connecting';retryAt=0;clearDoc();restoreFrame();diagnostic.classList.add('hidden');status.classList.add('hidden');stop.classList.add('hidden');take.classList.add('hidden');}
+ function reset(){shownGrant=null;fit.classList.add('hidden');el('room').classList.remove('wl-native-presenting','wl-native-view');++epoch;clearInterval(timer);timer=0;if(channel){try{channel.off('broadcastedMessage',received);}catch{channel.removeListener?.('broadcastedMessage',received);}}channel=null;lastGrant=null;hostKey=null;latest=null;pending=null;highest=0;lastSent=0;lastAttempt=0;lastImage='';lastError='';ackAt=0;ackSeq=0;sentSeq=0;receivedParts=0;receivedAt=0;receiveError='';sendError='';captureState='Connecting';retryAt=0;navLatest=null;navSeq=0;navSig='';navSent=0;navApplied='';grantStarted=0;clearDoc();restoreFrame();diagnostic.classList.add('hidden');status.classList.add('hidden');stop.classList.add('hidden');take.classList.add('hidden');}
  function sync(isJoined){if(!isJoined){if(channel)reset();return;}const c=api?.participants;if(!c||c===channel)return;if(channel)reset();channel=c;channel.on?.('broadcastedMessage',received);timer=setInterval(pulse,400);pulse();}
  function visionPeer(){const g=hostGrant();return g&&g.vision?{id:g.peerId,name:g.name,module:g.title,native:true}:null;}
  function visionContext(peer){const g=hostGrant();if(!g||!g.vision||g.peerId!==peer.id||!latest?.image||!same(latest.grant,g)||Date.now()-latest.at>=STALE)return {};return {screenImage:latest.image,screenConsent:true,screenSource:'student-live-module',screenModule:g.title};}
- window.classroomNativePresentation={sync,reset,visionPeer,visionContext};
+ window.classroomNativePresentation={sync,reset,visionPeer,visionContext,receiveNavigation};
 })();
