@@ -29,7 +29,7 @@ function signature(payloadB64) {
   return crypto.createHmac('sha256', getSecret()).update(payloadB64).digest('base64url');
 }
 function signInvite(meetingId, hostId, mode='off', transcript=false) {
-  const payload = b64u(JSON.stringify({ m: meetingId, e: Math.floor(Date.now() / 1000) + INVITE_SECONDS, ...(hostId?{h:hostId}:{}), ...(mode!=='off'?{r:mode==='auto'?1:2,t:transcript?1:0}:{}) }));
+  const payload = b64u(JSON.stringify({ m: meetingId, e: Math.floor(Date.now() / 1000) + INVITE_SECONDS, ...(hostId?{h:hostId}:{}), ...(mode!=='off'?{r:mode==='auto'?1:2,t:transcript?1:0}:transcript?{t:1}:{}) }));
   return `${payload}.${signature(payload)}`;
 }
 const ARCHIVE_SECONDS=8*24*60*60;
@@ -321,6 +321,8 @@ async function probeTranscript(url){
     return 'unavailable';
   }catch(e){return 'unavailable';}
 }
+async function meetingSessions(meetingId){const result=await cfGet('/sessions?associated_id='+encodeURIComponent(meetingId)+'&per_page=100');const rows=Array.isArray(result)?result:result?.sessions;if(!Array.isArray(rows))throw Error('Unexpected session response');return rows.filter(x=>x?.associated_id===meetingId&&typeof x.id==='string'&&/^[0-9a-f-]{36}$/i.test(x.id));}
+async function ownsTranscriptSession(meetingId,id){try{const session=await cfGet('/sessions/'+encodeURIComponent(id));return session?.id===id&&session.associated_id===meetingId&&session.status==='ENDED';}catch{return false;}}
 async function resolveTranscript(id,enabled){
   const base={sessionId:id};
   if(enabled===false)return {...base,status:'disabled'};
@@ -949,8 +951,7 @@ module.exports = async function handler(req, res) {
         if(!proof||proof.o!==teacher.user.id)return res.status(403).json({error:'This lesson belongs to another teacher or its access period expired.'});
         const id=body.sessionId;
         if(typeof id!=='string'||! /^[0-9a-f-]{36}$/i.test(id))return res.status(400).json({error:'Invalid lesson session.'});
-        const rows=await cfGet('/recordings?meeting_id='+encodeURIComponent(proof.m)+'&per_page=25');
-        if(!Array.isArray(rows)||!rows.some(x=>x.session_id===id&&x.status==='UPLOADED'))return res.status(403).json({error:'Transcript does not belong to this lesson.'});
+        if(!await ownsTranscriptSession(proof.m,id))return res.status(403).json({error:'Transcript does not belong to this completed lesson.'});
         try{turns=await readLessonTranscript(id,body.format);}catch(e){return res.status(409).json({error:e.message});}
         topic=String(body.topic||topic).slice(0,160);
       }
@@ -999,8 +1000,7 @@ module.exports = async function handler(req, res) {
       if(!proof||proof.o!==teacher.user.id)return res.status(403).json({error:'This lesson belongs to another teacher or its access period expired.'});
       const id=body.sessionId;
       if(typeof id!=='string'||! /^[0-9a-f-]{36}$/i.test(id))return res.status(400).json({error:'Invalid lesson session.'});
-      const rows=await cfGet('/recordings?meeting_id='+encodeURIComponent(proof.m)+'&per_page=25');
-      if(!Array.isArray(rows)||!rows.some(x=>x.session_id===id&&x.status==='UPLOADED'))return res.status(403).json({error:'Transcript does not belong to this lesson.'});
+      if(!await ownsTranscriptSession(proof.m,id))return res.status(403).json({error:'Transcript does not belong to this completed lesson.'});
       try{
         const turns=await readLessonTranscript(id,body.format);
         return res.status(200).json({turns});
@@ -1020,7 +1020,7 @@ module.exports = async function handler(req, res) {
         }
         return {id:x.id,status:details.status||x.status,sessionId:details.session_id||x.session_id,started:details.started_time||x.started_time,ended:details.stopped_time||x.stopped_time,url:downloadLink(details.download_url)||downloadLink(x.download_url),expiry:details.download_url_expiry||x.download_url_expiry};
       }));
-      const ids=[...new Set(recordings.filter(x=>x.status==='UPLOADED'&&typeof x.sessionId==='string'&&/^[0-9a-f-]{36}$/i.test(x.sessionId)).map(x=>x.sessionId))].slice(0,5);
+      let sessions=[];try{sessions=await meetingSessions(proof.m);}catch(e){if(!recordings.length)throw e;}const ids=[...new Set([...sessions.map(x=>x.id),...recordings.filter(x=>x.status==='UPLOADED'&&typeof x.sessionId==='string'&&/^[0-9a-f-]{36}$/i.test(x.sessionId)).map(x=>x.sessionId)])].slice(0,15);
       let transcriptionEnabled=null;
       try{const meeting=await cfGet('/meetings/'+encodeURIComponent(proof.m));if(typeof meeting?.transcribe_on_end==='boolean')transcriptionEnabled=meeting.transcribe_on_end;}catch(e){}
       const transcripts=await Promise.all(ids.map(id=>resolveTranscript(id,transcriptionEnabled)));
@@ -1033,7 +1033,7 @@ module.exports = async function handler(req, res) {
       if(!resume||!inv||resume.o!==teacher.user.id||resume.m!==inv.m||resume.h!==inv.h||resume.i!==crypto.createHash('sha256').update(body.invite).digest('hex')||typeof resume.h!=='string'||! /^[a-zA-Z0-9_-]{1,120}$/.test(resume.h))return res.status(403).json({error:'Classroom recovery link is invalid, expired or belongs to another teacher.'});
       const participant=await cfPost('/meetings/'+encodeURIComponent(resume.m)+'/participants/'+encodeURIComponent(resume.h)+'/token',participantWindow(Math.min(resume.e*1000,Date.now()+PARTICIPANT_SECONDS*1000)));
       if(!participant?.token)throw Error('Cloudflare did not issue a replacement teacher token');
-      return res.status(200).json({authToken:participant.token,invite:body.invite,hostId:resume.h,resume:body.resume,recorded:[1,2].includes(inv.r),recordingMode:inv.r===2?'manual':inv.r===1?'auto':'off',transcript:inv.t===1||(inv.r===1&&inv.t===undefined)});
+      return res.status(200).json({authToken:participant.token,invite:body.invite,hostId:resume.h,resume:body.resume,recorded:[1,2].includes(inv.r),recordingMode:inv.r===2?'manual':inv.r===1?'auto':'off',transcript:inv.t===1||(inv.r===1&&inv.t===undefined),...((inv.t===1||[1,2].includes(inv.r))?{archive:signArchive(resume.m,teacher.user.id)}:{})});
     }
     if (body.action === 'create' || body.action === 'createClassroom') {
       let teacher=null;
@@ -1044,9 +1044,9 @@ module.exports = async function handler(req, res) {
       const activity = Object.hasOwn(ACTIVITIES, body.activity) ? body.activity : 'chat';
       const topic=String(body.topic||'English conversation').replace(/[<>\x00-\x1f]/g,'').trim().slice(0,120)||'English conversation';
       const mode=body.action==='createClassroom'?( ['auto','manual','off'].includes(body.recordingMode)?body.recordingMode:body.recorded===true?'auto':'off'):'off';
-      const recorded=mode!=='off';const transcript=recorded&&(body.transcript===true||(body.recordingMode===undefined&&body.recorded===true));
-      if(recorded&&body.consent!==true)return res.status(400).json({error:'Confirm recording and transcription consent before creating a recorded room.'});
-      const meeting = await cfPost('/meetings', { title: body.action==='createClassroom'?"Webilang Classroom · "+topic:"Webilang · "+ACTIVITIES[activity], record_on_start:mode==='auto', ...(recorded?{transcribe_on_end:transcript}:{}) });
+      const recorded=mode!=='off';const transcript=body.action==='createClassroom'&&(body.transcript===true||(recorded&&body.recordingMode===undefined&&body.recorded===true));
+      if((recorded||transcript)&&body.consent!==true)return res.status(400).json({error:'Confirm recording and transcription consent before creating a recorded room.'});
+      const meeting = await cfPost('/meetings', { title: body.action==='createClassroom'?"Webilang Classroom · "+topic:"Webilang · "+ACTIVITIES[activity], record_on_start:mode==='auto', transcribe_on_end:transcript });
       if (!meeting || typeof meeting.id !== 'string') throw new Error('Cloudflare did not return a meeting ID');
       const participant = await cfPost(`/meetings/${encodeURIComponent(meeting.id)}/participants`, {
         name,
@@ -1058,12 +1058,12 @@ module.exports = async function handler(req, res) {
       if(body.action==='createClassroom'&&typeof participant.id!=='string')throw Error('Cloudflare did not return the teacher participant ID');
       const hostId=body.action==='createClassroom'?participant.id:null;
       const invite=signInvite(meeting.id,hostId,mode,transcript);
-      return res.status(200).json({ authToken: participant.token, invite, expiresInHours: 24, ...(hostId?{hostId,resume:signResume(meeting.id,hostId,teacher.user.id,invite),recorded,recordingMode:mode,transcript,...(recorded?{archive:signArchive(meeting.id,teacher.user.id)}:{})}:{}) });
+      return res.status(200).json({ authToken: participant.token, invite, expiresInHours: 24, ...(hostId?{hostId,resume:signResume(meeting.id,hostId,teacher.user.id,invite),recorded,recordingMode:mode,transcript,...((recorded||transcript)?{archive:signArchive(meeting.id,teacher.user.id)}:{})}:{}) });
     }
     if (body.action === 'join') {
       const invitation=verifySigned(body.invite);const meetingId=invitation?.m;
       if (!meetingId) return res.status(403).json({ error: 'This invitation is invalid or has expired. Request a fresh link.' });
-      if([1,2].includes(invitation.r)&&body.consent!==true)return res.status(403).json({error:'This classroom records audio/video and creates a transcript. Explicit agreement is required to join.',consentRequired:true});
+      if(([1,2].includes(invitation.r)||invitation.t===1)&&body.consent!==true)return res.status(403).json({error:'This classroom uses recording and/or transcription. Explicit agreement is required to join.',consentRequired:true});
       const learner=body.shareLearnerMemory===true?await learnerAccount(req):null;
       if(body.shareLearnerMemory===true&&!learner)return res.status(401).json({error:'Sign in to your Webilang student account, or uncheck student memory to join as a guest.'});
       const participant = await cfPost(`/meetings/${encodeURIComponent(meetingId)}/participants`, {
