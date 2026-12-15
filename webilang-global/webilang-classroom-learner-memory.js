@@ -3,7 +3,7 @@
 (()=>{
  'use strict';
  const el=id=>document.getElementById(id),TYPE='WL_LEARNER_ID_V1',TABLE='webilang_classroom_learner_memory';
- let claim=null,channel=null,listener=null,timer=0,owner='',rows=new Map(),loaded=false,loading=false,generation=0,lastSent=0,busy=false,lastLoadAttempt=0;
+ let claim=null,channel=null,listener=null,timer=0,owner='',rows=new Map(),loaded=false,loading=false,generation=0,lastSent=0,busy=false,lastLoadAttempt=0,historyLoading=false,lastHistoryLoad=0,historyKey='',historyRows=new Map();
  const verified=new Map(),pending=new Map(),rejected=new Map(),revoked=new Set();
  const host=()=>!guest&&!privateAI&&teacherReady&&api?.self?.roomState==='joined';
  const joined=()=>api?.self?.roomState==='joined';
@@ -27,11 +27,22 @@
   if(force)el('wlPreviousLesson').value=rows.get(s.value)?.previous_lesson||'';
   const p=selected();el('wlDraftLessonMemory').disabled=!p||busy;el('wlSaveLessonMemory').disabled=!p||busy||!loaded;el('wlDeleteLessonMemory').disabled=!p||busy||!loaded;
  }
+ function historyText(key){return (historyRows.get(key)||[]).slice(0,3).map(x=>{const lesson=x.webilang_saved_lessons||{};const date=String(lesson.lesson_date||'').slice(0,10);return [date,lesson.topic||'Previous lesson',String(x.summary||'').slice(0,550)].filter(Boolean).join(' · ');}).join('\n');}
+ async function loadHistory(){
+  if(!host()||!authClient||historyLoading)return;
+  const keys=[...new Set(learners().map(x=>x.key).filter(Boolean))].sort().slice(0,16),sig=keys.join('|'),now=Date.now();
+  if(sig===historyKey&&now-lastHistoryLoad<15000)return;
+  historyKey=sig;lastHistoryLoad=now;historyLoading=true;const g=generation,uid=owner;
+  if(!keys.length){historyRows.clear();historyLoading=false;return;}
+  try{const results=await Promise.all(keys.map(async key=>{const r=await authClient.from('webilang_lesson_learning_history').select('profile_key,summary,webilang_saved_lessons!inner(topic,lesson_date)').eq('teacher_id',uid).eq('profile_key',key).order('created_at',{ascending:false}).limit(12);if(r.error)throw r.error;return [key,(r.data||[]).sort((a,b)=>String(b.webilang_saved_lessons?.lesson_date||'').localeCompare(String(a.webilang_saved_lessons?.lesson_date||''))).slice(0,3)];}));if(g!==generation||uid!==owner||!host())return;historyRows=new Map(results);render();}
+  catch{if(g===generation)historyRows.clear();}
+  finally{if(g===generation)historyLoading=false;}
+ }
  function context(){
   if(!host())return [];
-  return [...verified.values()].filter(p=>Date.now()-p.seen<25000&&peer(p.peerId)).map(p=>{const r=rows.get(p.key);return {name:p.name,note:[r?.previous_lesson?'Teacher-reviewed previous lesson: '+r.previous_lesson:'',p.review?.length?'Recent private AI practice targets: '+p.review.join('; '):'',p.goals?'Learning goals: '+p.goals:'',p.note,r?.note||''].filter(Boolean).join('\n').slice(0,700),self:false};}).slice(0,8);
+  return [...verified.values()].filter(p=>Date.now()-p.seen<25000&&peer(p.peerId)).map(p=>{const r=rows.get(p.key);return {name:p.name,note:[r?.previous_lesson?'Teacher-reviewed previous lesson: '+r.previous_lesson:'',historyText(p.key)?'Reviewed lesson history:\n'+historyText(p.key):'',p.review?.length?'Recent private AI practice targets: '+p.review.join('; '):'',p.goals?'Learning goals: '+p.goals:'',p.note,r?.note||''].filter(Boolean).join('\n').slice(0,2400),self:false};}).slice(0,8);
  }
- function manualProfiles(local){if(!host()||!loaded)return local.slice(0,100);const cloud=[...rows.values()].filter(r=>r.profile_key.startsWith('manual-')).map(r=>({id:r.profile_key.slice(7),name:r.name,note:r.note,previous_lesson:r.previous_lesson}));return [...cloud,...local.filter(p=>!cloud.some(c=>c.id===p.id))].slice(0,100);}
+ function manualProfiles(local){if(!host()||!loaded)return local.slice(0,100);const cloud=[...rows.values()].filter(r=>r.profile_key.startsWith('manual-')).map(r=>({id:r.profile_key.slice(7),name:r.name,note:r.note,previous_lesson:r.previous_lesson,lesson_history:historyText(r.profile_key)}));return [...cloud,...local.filter(p=>!cloud.some(c=>c.id===p.id))].slice(0,100);}
  async function write(key,name,n,prev){
   if(!host()||!loaded||!authClient)return false;const uid=owner,g=generation;const record={teacher_id:uid,profile_key:key,name:String(name).slice(0,60),note:String(n||'').slice(0,1000),previous_lesson:String(prev||'').slice(0,1000),updated_at:new Date().toISOString()};
   try{const r=await authClient.from(TABLE).upsert(record,{onConflict:'teacher_id,profile_key'});if(r.error)throw r.error;if(g!==generation||uid!==owner)return false;rows.set(key,record);return true;}catch{return false;}
@@ -67,12 +78,12 @@
   if(host()){for(const [id,p] of verified)if(!peer(id)||Date.now()-p.seen>25000)forget(id);for(const id of revoked)if(!peer(id))revoked.delete(id);}
  }
  function disconnect(){clearInterval(timer);timer=0;if(channel&&listener){try{channel.off('broadcastedMessage',listener);}catch{channel.removeListener?.('broadcastedMessage',listener);}}channel=null;listener=null;}
- function reset(){++generation;disconnect();owner='';rows.clear();verified.clear();pending.clear();rejected.clear();revoked.clear();loaded=false;loading=false;busy=false;lastSent=0;el('wlLearnerPrivacy').classList.toggle('hidden',!claim);el('wlRecognizedStudent').dataset.sig='';el('wlPreviousLesson').value='';}
+ function reset(){++generation;disconnect();owner='';rows.clear();historyRows.clear();historyLoading=false;lastHistoryLoad=0;historyKey='';verified.clear();pending.clear();rejected.clear();revoked.clear();loaded=false;loading=false;busy=false;lastSent=0;el('wlLearnerPrivacy').classList.toggle('hidden',!claim);el('wlRecognizedStudent').dataset.sig='';el('wlPreviousLesson').value='';}
  function sync(isJoined){
   if(!isJoined){if(channel){++generation;disconnect();pending.clear();rejected.clear();if(loading){loading=false;loaded=false;}if(verified.size){verified.clear();window.classroomKostya?.forgetLearnerContext?.();}}return;}
-  const uid=host()?teacherOwner:'';if(uid!==owner){++generation;owner=uid;rows.clear();verified.clear();pending.clear();rejected.clear();revoked.clear();loaded=false;loading=false;if(uid)void load();}
+  const uid=host()?teacherOwner:'';if(uid!==owner){++generation;owner=uid;rows.clear();historyRows.clear();historyLoading=false;lastHistoryLoad=0;historyKey='';verified.clear();pending.clear();rejected.clear();revoked.clear();loaded=false;loading=false;if(uid)void load();}
   const c=api?.participants;if(c&&c!==channel){disconnect();channel=c;listener=received;channel.on?.('broadcastedMessage',listener);timer=setInterval(pulse,1500);pulse();}
-  if(host()){if(!loaded&&!loading&&uid!==''&&!rows.size&&Date.now()-lastLoadAttempt>30000)void load();render();}
+  if(host()){if(!loaded&&!loading&&uid!==''&&!rows.size&&Date.now()-lastLoadAttempt>30000)void load();void loadHistory();render();}
  }
  el('wlRecognizedStudent').onchange=()=>render(true);
  el('wlDraftLessonMemory').onclick=async()=>{const p=selected();if(!p||busy||!confirm('Use recent mixed classroom dialogue to draft a non-sensitive lesson note? Review it before saving.'))return;busy=true;render();const g=generation;
