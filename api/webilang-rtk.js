@@ -612,12 +612,12 @@ module.exports = async function handler(req, res) {
       return res.status(ended.status===200&&ended.data===true?200:ended.status===200?403:ended.status).json({ended:ended.data===true,error:ended.error});
     }
 
-    if(['kostyaJoin','kostyaReply','kostyaTranscribe','kostyaSpeech','kostyaMemorySuggest','lukasVideoToken','artistVideoToken'].includes(body.action)){
+    if(['kostyaJoin','kostyaReply','kostyaTranscribe','kostyaSpeech','kostyaMemorySuggest','lukasVideoToken','artistVideoToken','lukasRealtimeSession'].includes(body.action)){
       const privateLesson=body.aiLesson!==undefined&&body.aiLesson!==null&&body.aiLesson!=='';
       let inv,privateProof=null,roomOwner='';
       if(privateLesson){
        privateProof=verifySigned(body.aiLesson,'ai-lesson');
-       if(!privateProof||typeof privateProof.s!=='string'||['kostyaMemorySuggest','lukasVideoToken','artistVideoToken'].includes(body.action)||body.teacher!==privateProof.character||body.language!==privateProof.language)return res.status(403).json({error:'Private lesson expired or invalid.'});
+       if(!privateProof||typeof privateProof.s!=='string'||['kostyaMemorySuggest','lukasVideoToken','artistVideoToken','lukasRealtimeSession'].includes(body.action)||body.teacher!==privateProof.character||body.language!==privateProof.language)return res.status(403).json({error:'Private lesson expired or invalid.'});
        const allowed=await aiRpc(req,'webilang_ai_lesson_consume',{p_id:privateProof.s,p_action:body.action});
        if(allowed.status!==200||allowed.data!==true)return res.status(allowed.status===200?403:allowed.status).json({error:allowed.error||'Private lesson has ended or reached its usage limit.'});
        inv=privateProof;
@@ -635,6 +635,18 @@ module.exports = async function handler(req, res) {
       const language=body.language==='ru'?'ru':'en';
       const character=['chaz','kostya','nova','lukas'].includes(body.teacher)?body.teacher:'chaz';const profile={chaz:{name:'Chaz',ru:'Чаз'},kostya:{name:'Kostya',ru:'Костя'},nova:{name:'Nova',ru:'Нова'},lukas:{name:'Lukas',ru:'Лукас'}}[character];
       if(character==='lukas'&&(privateProof||process.env.SIMLI_CLASSROOM_PILOT!=='1'||!process.env.SIMLI_API_KEY||!(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(process.env.SIMLI_LUKAS_FACE_ID||''))))return res.status(503).json({error:'Lukas pilot not configured. Set SIMLI_CLASSROOM_PILOT, SIMLI_API_KEY and SIMLI_LUKAS_FACE_ID in Preview.'});
+      if(body.action==='lukasRealtimeSession'){
+       if(character!=='lukas'||!roomOwner||privateProof||body.consent!==true)return res.status(403).json({error:'Classroom owner and explicit Qwen audio consent required.'});
+       const key=process.env.ALIBABA_QWEN_API_KEY,workspace=process.env.ALIBABA_QWEN_WORKSPACE_ID;
+       if(!key||!/^ws-[a-zA-Z0-9]+$/.test(workspace||''))return res.status(503).json({error:'Existing Qwen Singapore workspace configuration missing.'});
+       const sdp=body.sdp;
+       if(typeof sdp!=='string'||sdp.length>150000||!sdp.startsWith('v=0')||!sdp.includes('m=audio')||sdp.includes('m=video'))return res.status(400).json({error:'Invalid audio-only SDP offer.'});
+       const voice=process.env.ALIBABA_QWEN_LUKAS_VOICE_ID||process.env.ALIBABA_QWEN_CHAZ_VOICE_ID||'Aiden';
+       const upstream=await fetch('https://'+workspace+'.ap-southeast-1.maas.aliyuncs.com/api/v1/webrtc/realtime?model=qwen3.8-omni-flash-realtime',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/sdp'},body:sdp.endsWith('\r\n')?sdp:sdp+'\r\n',signal:AbortSignal.timeout(30000)});
+       const answer=await upstream.text();
+       if(!upstream.ok||!answer.startsWith('v=0'))return res.status(502).json({error:'Qwen WebRTC negotiation failed (HTTP '+upstream.status+').'});
+       return res.status(200).json({sdp:answer,voice,model:'qwen3.8-omni-flash-realtime'});
+      }
       if(body.action==='lukasVideoToken'){
        if(character!=='lukas'||!roomOwner||privateProof)return res.status(403).json({error:'Lukas classroom owner only.'});
        const r=await fetch('https://api.simli.ai/compose/token',{method:'POST',headers:{'x-simli-api-key':process.env.SIMLI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({faceId:process.env.SIMLI_LUKAS_FACE_ID,maxSessionLength:3600,maxIdleTime:600,handleSilence:true}),signal:AbortSignal.timeout(12000)});
