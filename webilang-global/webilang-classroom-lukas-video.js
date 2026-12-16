@@ -7,7 +7,7 @@ function pcm16(buffer){
  return bytes;
 }
 export async function connectLukas({getToken,context,destination,signal,onLost=()=>{}}){
- let client=null,remote=null,gate=null,track=null,closed=false,turn=null,deadline=0,connectionTimer=0,connectionReject=null;
+ let client=null,remote=null,gate=null,track=null,closed=false,turn=null,deadline=0,connectionTimer=0,connectionReject=null,meter=null,meterTimer=0,outputListeners=new Set();
  const video=document.createElement('video'),audio=document.createElement('audio');
  // These elements are SDK media anchors, not audible players. LiveKit can
  // reapply volume/mute on attachment or autoplay recovery. Lock only these
@@ -27,7 +27,7 @@ export async function connectLukas({getToken,context,destination,signal,onLost=(
   e.style.cssText='position:fixed;left:-10000px;top:0;width:2px;height:2px;pointer-events:none';e.setAttribute('aria-hidden','true');document.body.append(e);
  }
  video.playsInline=true;
- function dispose(){if(closed)return;closed=true;clearTimeout(deadline);clearTimeout(connectionTimer);connectionReject?.(Error('Simli connection cancelled'));connectionReject=null;signal?.removeEventListener('abort',dispose);window.removeEventListener('pagehide',dispose);turn?.stop();try{remote?.disconnect();gate?.disconnect()}catch{}try{track?.stop()}catch{}try{Promise.resolve(client?.stop()).catch(()=>{})}catch{}for(const e of [video,audio]){e.pause();e.srcObject=null;e.remove();}}
+ function dispose(){if(closed)return;closed=true;clearTimeout(deadline);clearTimeout(connectionTimer);clearInterval(meterTimer);outputListeners.clear();try{meter?.disconnect()}catch{}connectionReject?.(Error('Simli connection cancelled'));connectionReject=null;signal?.removeEventListener('abort',dispose);window.removeEventListener('pagehide',dispose);turn?.stop();try{remote?.disconnect();gate?.disconnect()}catch{}try{track?.stop()}catch{}try{Promise.resolve(client?.stop()).catch(()=>{})}catch{}for(const e of [video,audio]){e.pause();e.srcObject=null;e.remove();}}
  function lost(reason){if(closed)return;dispose();onLost(reason);}
  if(signal?.aborted){dispose();throw Error('Cancelled');}
  signal?.addEventListener('abort',dispose,{once:true});window.addEventListener('pagehide',dispose,{once:true});
@@ -47,11 +47,20 @@ export async function connectLukas({getToken,context,destination,signal,onLost=(
   if(!v||!a)throw Error('Simli did not provide both live media tracks');
   // Publish only the remote, synchronized audio; muted HTML elements avoid local duplication.
   silence(video);silence(audio);
-  remote=context.createMediaStreamSource(new MediaStream([a]));gate=context.createGain();gate.gain.value=0;remote.connect(gate);gate.connect(destination);
+  remote=context.createMediaStreamSource(new MediaStream([a]));gate=context.createGain();gate.gain.value=0;remote.connect(gate);gate.connect(destination);meter=context.createAnalyser();meter.fftSize=512;gate.connect(meter);const levels=new Float32Array(meter.fftSize);meterTimer=setInterval(()=>{if(closed)return;meter.getFloatTimeDomainData(levels);let power=0;for(const x of levels)power+=x*x;const rms=Math.sqrt(power/levels.length);for(const fn of outputListeners){try{fn(rms,performance.now());}catch{}}},20);
   track=v.clone();v.addEventListener('ended',()=>lost('Simli video ended'),{once:true});a.addEventListener('ended',()=>lost('Simli audio ended'),{once:true});
   const seconds=Math.max(1,Math.min(3600,Number(data.maxSeconds)||300)-3),expiresAt=Date.now()+seconds*1000;
   deadline=setTimeout(()=>lost('Simli video session finished'),seconds*1000);
-  return {track,available:()=>!closed&&track.readyState==='live',remainingSeconds:()=>Math.max(0,Math.floor((expiresAt-Date.now())/1000)),dispose,createSpeech(buffer){
+  return {track,available:()=>!closed&&track.readyState==='live',remainingSeconds:()=>Math.max(0,Math.floor((expiresAt-Date.now())/1000)),dispose,observeAudio(fn){outputListeners.add(fn);return()=>outputListeners.delete(fn);},createStream(){
+   if(closed)throw Error('Simli not connected');
+   let stopped=false,ended=false,doneTimer=0;const speech={onended:null,spoke:false,sentAll:false,disconnect(){},
+   start(){if(closed)throw Error('Simli not connected');turn?.stop();turn=speech;gate.gain.value=1;},
+   push(bytes){if(stopped||ended||closed||turn!==speech)return false;if(!(bytes instanceof Uint8Array)||bytes.length<2||bytes.length>6400||bytes.length%2)throw Error('Invalid streaming PCM chunk');client.sendAudioData(bytes);return true;},
+   end(){if(stopped||ended)return;ended=true;speech.sentAll=true;doneTimer=setTimeout(()=>speech.finish(),1800);},
+   finish(){if(stopped)return;stopped=true;clearTimeout(doneTimer);if(turn===speech){turn=null;gate.gain.value=0;}speech.onended?.();},
+   stop(){if(stopped)return;stopped=true;clearTimeout(doneTimer);if(turn===speech){turn=null;gate.gain.value=0;try{client?.ClearBuffer()}catch{}}}
+   };return speech;
+  },createSpeech(buffer){
    if(closed)throw Error('Simli not connected');
    const bytes=pcm16(buffer);let offset=0,timer=0,doneTimer=0,stopped=false;
    const speech={onended:null,spoke:false,sentAll:false,disconnect(){},finish(){if(stopped)return;stopped=true;clearTimeout(timer);clearTimeout(doneTimer);if(turn===speech){turn=null;gate.gain.value=0;}speech.onended?.();},stop(){if(stopped)return;stopped=true;clearTimeout(timer);clearTimeout(doneTimer);if(turn===speech){turn=null;gate.gain.value=0;try{client?.ClearBuffer()}catch{}}},start(){
