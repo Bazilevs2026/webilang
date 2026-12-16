@@ -540,6 +540,36 @@ async function cfPost(path, body, method='POST') {
   return parsed.data || parsed.result || null;
 }
 
+
+const invitationMail = require('../lib/classroom-invite.js');
+const recentInvitationMail = new Map();
+async function sendClassroomInvitation(req,res,body){
+ const teacher=await classroomTeacher(req);
+ if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
+ const inv=verifySigned(body.invite),proof=verifySigned(body.resume,'resume');
+ if(!inv||!proof||proof.o!==teacher.user.id||proof.m!==inv.m||proof.h!==inv.h||proof.i!==crypto.createHash('sha256').update(body.invite).digest('hex'))return res.status(403).json({error:'Invalid classroom ownership or expired invitation.'});
+ const email=typeof body.email==='string'?body.email.trim():'';
+ if(email.length>254||!/^[a-zA-Z0-9.!#$%&'*+/=?^_{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(email))return res.status(400).json({error:'Enter one valid student email address.'});
+ const {SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASSWORD}=process.env;
+ if(!SMTP_HOST||!SMTP_USER||!SMTP_PASSWORD||!['465','587'].includes(SMTP_PORT))return res.status(503).json({error:'SMTP is not configured in Vercel.'});
+ const domain=process.env.VERCEL_BRANCH_URL||'webilang-git-test-qwen-webilang.vercel.app';
+ if(!/^[a-z0-9-]+\.vercel\.app$/i.test(domain))return res.status(503).json({error:'Invalid classroom URL configuration.'});
+ const topic=String(body.topic||'English conversation').replace(/[<>\x00-\x1f\x7f]/g,'').trim().slice(0,120)||'English conversation';
+ const lukas=body.lukas===true;
+ const link=invitationMail.link('https://'+domain,body.invite,topic);
+ const now=Date.now();
+ for(const [k,v] of recentInvitationMail)if(now-v>60000)recentInvitationMail.delete(k);
+ const key=teacher.user.id+':'+inv.m+':'+email.toLowerCase();
+ if(recentInvitationMail.has(key)||[...recentInvitationMail.keys()].filter(k=>k.startsWith(teacher.user.id+':')).length>=10)return res.status(429).json({error:'Please wait one minute before sending again.'});
+ recentInvitationMail.set(key,now);
+ try{
+  const transport=require('nodemailer').createTransport({host:SMTP_HOST,port:Number(SMTP_PORT),secure:SMTP_PORT==='465',requireTLS:SMTP_PORT==='587',auth:{user:SMTP_USER,pass:SMTP_PASSWORD},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000,tls:{minVersion:'TLSv1.2'}});
+  const result=await transport.sendMail({from:{name:lukas?'Lucas | Webilang AI Teacher':'Webilang Classroom',address:SMTP_USER},to:email,subject:'Webilang · '+topic,text:['Hi!','','You are invited to '+(lukas?'an English lesson with Lucas':'a Webilang classroom')+': '+topic+'.',...(lukas&&body.minutes===21?['One minute of small talk and a 20-minute lesson.']:[]),'','Join here: '+link,'','Please use headphones and confirm microphone and AI-processing permissions before starting. The link expires within 24 hours.','','See you in class!','Webilang'].join('\n'),disableFileAccess:true,disableUrlAccess:true});
+  if(!result.accepted?.length)return res.status(502).json({error:'Yandex did not accept the email.'});
+  return res.status(200).json({accepted:true});
+ }catch(err){console.error('Classroom SMTP failure:',String(err?.code||'UNKNOWN'),Number(err?.responseCode)||0);return res.status(502).json({error:'Email could not be sent. Check SMTP settings and Vercel logs.'});}
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -564,6 +594,7 @@ module.exports = async function handler(req, res) {
     const name = safeName(body.name);
 
 
+    if(body.action==='sendClassroomInvitation')return await sendClassroomInvitation(req,res,body);
     if(body.action==='recognizeClassroomStudent'){
       const teacher=await classroomTeacher(req);if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
       const inv=verifySigned(body.invite),proof=verifySigned(body.resume,'resume'),claim=openLearnerClaim(body.claim);
