@@ -590,18 +590,19 @@ async function scheduleLukas(req,res,body){
  const domain=process.env.VERCEL_BRANCH_URL||'webilang-git-test-qwen-webilang.vercel.app';
  if(!/^[a-z0-9-]+\.vercel\.app$/i.test(domain))return res.status(503).json({error:'Classroom URL unavailable.'});
  const {SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASSWORD}=process.env;
- if(!SMTP_HOST||!SMTP_USER||!SMTP_PASSWORD||!['465','587'].includes(SMTP_PORT))return res.status(503).json({error:'SMTP is not configured.'});
+ const smtpReady=!!(SMTP_HOST&&SMTP_USER&&SMTP_PASSWORD&&['465','587'].includes(SMTP_PORT));
  const direct=body.direct===true,voices=['Andre','Theo Calm','Arda','Aiden','Zane','Alek','Marcus'];
  const settings={...(universal?{universal:true,module:body.module,language:universalPlans.plan(body.module,body.level).language,minutes:20,share:body.share!==false}:{}),studentName:String(body.studentName||'').trim().slice(0,100),studentInfo:String(body.studentInfo||'').slice(0,1800),personality:String(body.personality||'').slice(0,1800),voice:voices.includes(body.voice)?body.voice:'Theo Calm',memory:body.memory===true,localRecord:body.localRecord===true};
  const base={p_email:email,p_topic:topic,p_brief:brief,p_level:body.level,p_start:start,p_timezone:zone};
  const q=direct?await aiRpc(req,'webilang_lukas_schedule_direct',{...base,p_settings:settings}):await aiRpc(req,'webilang_lukas_schedule_media',{...base,p_record:body.record===true,p_transcribe:body.transcript===true});
  if(q.status!==200||typeof q.data!=='string')return res.status(q.status===200?503:q.status).json({error:q.error||'Unable to save lesson. Apply the independent Lukas migration.'});
  const link='https://'+domain+'/webilang-global/'+(direct?'webilang-lukas-direct.html?scheduled=':'webilang-classroom.html?mode=ai&scheduled=')+encodeURIComponent(q.data);
+ if(!smtpReady)return res.status(200).json({scheduled:true,accepted:false,emailStatus:'not_configured',link,when});
  try{
  const transport=require('nodemailer').createTransport({host:SMTP_HOST,port:Number(SMTP_PORT),secure:SMTP_PORT==='465',requireTLS:SMTP_PORT==='587',auth:{user:SMTP_USER,pass:SMTP_PASSWORD},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000,tls:{minVersion:'TLSv1.2'}});
  const sent=await transport.sendMail({from:{name:'Lucas | Webilang AI Teacher',address:SMTP_USER},to:email,subject:'Webilang · '+topic,text:['Hi!','','Join Lukas for a '+(universal?20:21)+'-minute '+(settings.language==='ru'?'Russian':'English')+' lesson: '+topic,'Start: '+when,universal?'A personalised lesson with a flexible warm-up, guided practice and feedback.':'One minute of small talk and twenty minutes of art discussion.',...(direct&&settings.localRecord?['This lesson requests a local audio/video recording. Your explicit consent is required.']:[]),...(direct&&settings.memory?['You may opt in to retaining conversation history for future lessons.']:[]),...(!direct&&(body.record===true||body.transcript===true)?['This lesson requests '+[body.record===true?'video/audio recording':'',body.transcript===true?'transcription':''].filter(Boolean).join(' and ')+'. Your explicit consent is required before joining.']:[]),'','Join here: '+link,'','No account is needed. Open your private link, enter your name, allow microphone access and agree to AI processing. Scheduled lessons can be started up to 15 minutes late.','','See you in class!','Webilang'].join('\n'),disableFileAccess:true,disableUrlAccess:true});
- return res.status(200).json({scheduled:true,accepted:!!sent.accepted?.length,link,when});
- }catch(e){console.error('Lukas invitation SMTP:',String(e?.code||'UNKNOWN'));return res.status(200).json({scheduled:true,accepted:false,link,when});}
+ return res.status(200).json({scheduled:true,accepted:!!sent.accepted?.length,emailStatus:sent.accepted?.length?'sent':'not_confirmed',link,when});
+ }catch(e){console.error('Lukas invitation SMTP:',String(e?.code||'UNKNOWN'));return res.status(200).json({scheduled:true,accepted:false,emailStatus:'not_confirmed',link,when});}
 }
 async function accessLukas(req,res,body){
  if(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/i.test(body.id))return res.status(400).json({error:'Invalid lesson link.'});
