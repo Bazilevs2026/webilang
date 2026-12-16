@@ -578,6 +578,15 @@ async function lukasGuestRpc(fn,args){
  const d=await r.json();return r.ok?{status:200,data:d}:{status:503,code:d?.code,error:'Guest AI lessons unavailable. Ask Webilang to apply the guest migration.'};
  }catch{return {status:503,error:'Guest lesson authorization unavailable.'};}
 }
+function lukasDirectConfigIssues(){
+ const missing=[];
+ if(process.env.SIMLI_CLASSROOM_PILOT!=='1')missing.push('SIMLI_CLASSROOM_PILOT (must be 1)');
+ if(!process.env.SIMLI_API_KEY)missing.push('SIMLI_API_KEY');
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(process.env.SIMLI_LUKAS_FACE_ID||''))missing.push('SIMLI_LUKAS_FACE_ID');
+ if(!process.env.ALIBABA_QWEN_API_KEY)missing.push('ALIBABA_QWEN_API_KEY');
+ if(!/^ws-[a-zA-Z0-9]+$/.test(process.env.ALIBABA_QWEN_WORKSPACE_ID||''))missing.push('ALIBABA_QWEN_WORKSPACE_ID');
+ return missing;
+}
 async function scheduleLukas(req,res,body){
  const teacher=await classroomTeacher(req);
  if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
@@ -585,6 +594,7 @@ async function scheduleLukas(req,res,body){
  if(email.length>254||!/^[a-zA-Z0-9.!#$%&'*+/=?^_{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(email))return res.status(400).json({error:'Enter one valid student email.'});
  const topic=String(body.topic||'').replace(/[<>\x00-\x1f\x7f]/g,'').trim().slice(0,120),brief=String(body.brief||'').slice(0,2500),zone=String(body.timezone||'UTC');
  const universal=body.direct===true&&body.minutes===20&&!!universalPlans.plan(body.module,body.level,topic);if(!topic||(!universal&&(body.module!=='art-value'||body.minutes!==21))||!['A1','A2','B1','B2','C1','C2'].includes(body.level))return res.status(400).json({error:'Choose an approved curriculum module and level for a 20-minute Direct lesson.'});if(body.emails&&(!Array.isArray(body.emails)||body.emails.length!==1))return res.status(400).json({error:'Group lessons are not available in this individual Direct scheduler.'});
+ if(body.direct===true){const issues=lukasDirectConfigIssues();if(universal&&!process.env.OPENAI_API_KEY)issues.push('OPENAI_API_KEY (automatic feedback)');if(issues.length)return res.status(503).json({error:'Lukas configuration incomplete in this deployment: '+issues.join(', ')+'. Check the Vercel Preview environment.'});}
  let start=null,when='Whenever you join within 24 hours';
  try{if(body.startMode==='scheduled'){if(typeof body.startsAt!=='string'||!Number.isFinite(Date.parse(body.startsAt))||Date.parse(body.startsAt)<=Date.now()||Date.parse(body.startsAt)>Date.now()+60*86400000)throw Error();start=new Date(body.startsAt).toISOString();when=new Intl.DateTimeFormat('en-GB',{timeZone:zone,dateStyle:'full',timeStyle:'short'}).format(new Date(start))+' ('+zone+')';}else if(body.startMode!=='immediate')throw Error();new Intl.DateTimeFormat('en',{timeZone:zone});}catch{return res.status(400).json({error:'Choose a valid future start time and time zone.'});}
  const domain=process.env.VERCEL_BRANCH_URL||'webilang-git-test-qwen-webilang.vercel.app';
@@ -608,6 +618,7 @@ async function accessLukas(req,res,body){
  if(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/i.test(body.id))return res.status(400).json({error:'Invalid lesson link.'});
  const activate=body.action==='activateLukas';
  if(activate&&body.consent!==true)return res.status(400).json({error:'Agree to AI audio processing first.'});
+ if(body.direct===true){const issues=lukasDirectConfigIssues();if(issues.length)return res.status(503).json({error:'Lukas cannot connect yet. Missing or invalid Preview configuration: '+issues.join(', ')+'. Your invitation has not been consumed by this attempt.'});}
  const args={p_id:body.id,p_activate:activate,p_memory:body.memoryConsent===true,p_record:body.recordConsent===true};let q;
  if(body.direct===true){if(typeof body.resumeKey==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.resumeKey)){q=await lukasGuestRpc('webilang_lukas_direct_rejoin',{...args,p_key:body.resumeKey});if(['PGRST202','42883'].includes(q.code))q=await lukasGuestRpc('webilang_lukas_direct_access',args);}else q=await lukasGuestRpc('webilang_lukas_direct_access',args);}else q=await lukasGuestRpc('webilang_lukas_guest_media_access',{p_id:body.id,p_activate:activate,p_media_consent:body.mediaConsent===true});
  if(q.status!==200)return res.status(q.status).json({error:q.error});
