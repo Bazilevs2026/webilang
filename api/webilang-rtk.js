@@ -611,7 +611,7 @@ async function accessLukas(req,res,body){
  const b=q.data;
  if(!b||b.status==='denied')return res.status(403).json({error:'Invalid or unavailable private invitation. Ask Webilang for a fresh link.'});
  if(b.status!=='active')return res.status(200).json(b);
- if(body.direct===true){if(b.recorded||b.transcript)return res.status(409).json({error:'Direct test cannot record via Cloudflare.'});const proof=aiProof({m:crypto.randomUUID(),s:b.id,e:b.expires,character:'lukas',language:'en',level:b.level,minutes:21,format:'structured',moduleId:b.settings?.module||'art-value',topic:b.topic,independent:true,guestInvite:true,direct:true,voice:b.settings?.voice||'Theo Calm'});return res.status(200).json({status:'active',aiLesson:proof,expiresAt:b.expires*1000,topic:b.topic,plan:{brief:b.brief},level:b.level,settings:b.settings||{},memory:b.memory||[],memoryConsented:b.memoryConsented===true});}
+ if(body.direct===true){if(b.recorded||b.transcript)return res.status(409).json({error:'Direct test cannot record via Cloudflare.'});/* Reserve the existing one-time teacher slot in the database, without creating any Cloudflare meeting or participant. The legacy token budget requires joins=1. */const reserved=await lukasGuestRpc('webilang_lukas_guest_consume',{p_id:b.id,p_action:'kostyaJoin'});if(reserved.status!==200||reserved.data!==true){await lukasGuestRpc('webilang_lukas_guest_end',{p_id:b.id});return res.status(503).json({error:'Unable to reserve the Direct lesson media slot. Ask Webilang for a fresh invitation.'});}const proof=aiProof({m:crypto.randomUUID(),s:b.id,e:b.expires,character:'lukas',language:'en',level:b.level,minutes:21,format:'structured',moduleId:b.settings?.module||'art-value',topic:b.topic,independent:true,guestInvite:true,direct:true,voice:b.settings?.voice||'Theo Calm'});return res.status(200).json({status:'active',aiLesson:proof,expiresAt:b.expires*1000,topic:b.topic,plan:{brief:b.brief},level:b.level,settings:b.settings||{},memory:b.memory||[],memoryConsented:b.memoryConsented===true});}
  try{
  const meeting=await cfPost('/meetings',{title:'Webilang · Private Lukas lesson',record_on_start:b.recorded===true,transcribe_on_end:b.transcript===true});
  if(!meeting?.id)throw Error('Missing meeting');
@@ -707,9 +707,10 @@ module.exports = async function handler(req, res) {
       if(privateLesson){
        privateProof=verifySigned(body.aiLesson,'ai-lesson');
        if(!privateProof||typeof privateProof.s!=='string'||(privateProof.independent===true?['kostyaMemorySuggest','artistVideoToken']:['kostyaMemorySuggest','lukasVideoToken','artistVideoToken','lukasRealtimeSession']).includes(body.action)||body.teacher!==privateProof.character||body.language!==privateProof.language)return res.status(403).json({error:'Private lesson expired or invalid.'});
+       if(privateProof.direct===true&&!['lukasRealtimeSession','lukasVideoToken'].includes(body.action))return res.status(403).json({error:'Direct lesson supports native Qwen and Simli only.'});
        const allowed=privateProof.guestInvite===true?await lukasGuestRpc('webilang_lukas_guest_consume',{p_id:privateProof.s,p_action:body.action}):await aiRpc(req,privateProof.independent===true?'webilang_lukas_consume':'webilang_ai_lesson_consume',{p_id:privateProof.s,p_action:body.action});
        if(allowed.status!==200||allowed.data!==true)return res.status(allowed.status===200?403:allowed.status).json({error:allowed.error||'Private lesson has ended or reached its usage limit.'});
-       if(privateProof.direct===true&&!['lukasRealtimeSession','lukasVideoToken'].includes(body.action))return res.status(403).json({error:'Direct lesson supports native Qwen and Simli only.'});
+
        inv=privateProof;
        // No access to teacher-only memory, screen images, or administration.
        body.approvedRules=[];body.chazRules=[];body.teachingRules=[];body.participantMemory=[];body.memoryConsent=false;body.screenImage='';body.screenConsent=false;
