@@ -592,7 +592,7 @@ async function scheduleLukas(req,res,body){
  if(!SMTP_HOST||!SMTP_USER||!SMTP_PASSWORD||!['465','587'].includes(SMTP_PORT))return res.status(503).json({error:'SMTP is not configured.'});
  const q=await aiRpc(req,'webilang_lukas_schedule_media',{p_email:email,p_topic:topic,p_brief:brief,p_level:body.level,p_start:start,p_timezone:zone,p_record:body.record===true,p_transcribe:body.transcript===true});
  if(q.status!==200||typeof q.data!=='string')return res.status(q.status===200?503:q.status).json({error:q.error||'Unable to save lesson. Apply the independent Lukas migration.'});
- const link='https://'+domain+'/webilang-global/webilang-classroom.html?mode=ai&scheduled='+encodeURIComponent(q.data);
+ const link='https://'+domain+'/webilang-global/'+(body.direct===true&&body.record!==true&&body.transcript!==true?'webilang-lukas-direct.html?scheduled=':'webilang-classroom.html?mode=ai&scheduled=')+encodeURIComponent(q.data);
  try{
  const transport=require('nodemailer').createTransport({host:SMTP_HOST,port:Number(SMTP_PORT),secure:SMTP_PORT==='465',requireTLS:SMTP_PORT==='587',auth:{user:SMTP_USER,pass:SMTP_PASSWORD},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000,tls:{minVersion:'TLSv1.2'}});
  const sent=await transport.sendMail({from:{name:'Lucas | Webilang AI Teacher',address:SMTP_USER},to:email,subject:'Webilang · '+topic,text:['Hi!','','Join Lucas for a 21-minute English lesson: '+topic,'Start: '+when,'One minute of small talk and twenty minutes of art discussion.',...(body.record===true||body.transcript===true?['This lesson requests '+[body.record===true?'video/audio recording':'',body.transcript===true?'transcription':''].filter(Boolean).join(' and ')+'. Your explicit consent is required before joining.']:[]),'','Join here: '+link,'','No account is needed. Open your private link, enter your name, allow microphone access and agree to AI processing. Scheduled lessons can be started up to 15 minutes late.','','See you in class!','Webilang'].join('\n'),disableFileAccess:true,disableUrlAccess:true});
@@ -603,11 +603,13 @@ async function accessLukas(req,res,body){
  if(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/i.test(body.id))return res.status(400).json({error:'Invalid lesson link.'});
  const activate=body.action==='activateLukas';
  if(activate&&body.consent!==true)return res.status(400).json({error:'Agree to AI audio processing first.'});
+ if(activate&&body.direct===true){const peek=await lukasGuestRpc('webilang_lukas_guest_media_access',{p_id:body.id,p_activate:false,p_media_consent:false});if(peek.status!==200)return res.status(peek.status).json({error:peek.error});if(peek.data?.recorded||peek.data?.transcript)return res.status(409).json({error:'This invitation requests recording or transcription. Use the regular classroom link.'});}
  const q=await lukasGuestRpc('webilang_lukas_guest_media_access',{p_id:body.id,p_activate:activate,p_media_consent:body.mediaConsent===true});
  if(q.status!==200)return res.status(q.status).json({error:q.error});
  const b=q.data;
  if(!b||b.status==='denied')return res.status(403).json({error:'Invalid or unavailable private invitation. Ask Webilang for a fresh link.'});
  if(b.status!=='active')return res.status(200).json(b);
+ if(body.direct===true){if(b.recorded||b.transcript)return res.status(409).json({error:'Direct test cannot record via Cloudflare.'});const proof=aiProof({m:crypto.randomUUID(),s:b.id,e:b.expires,character:'lukas',language:'en',level:b.level,minutes:21,format:'structured',moduleId:'art-value',topic:b.topic,independent:true,guestInvite:true,direct:true});return res.status(200).json({status:'active',aiLesson:proof,expiresAt:b.expires*1000,topic:b.topic,plan:{brief:b.brief},level:b.level});}
  try{
  const meeting=await cfPost('/meetings',{title:'Webilang · Private Lukas lesson',record_on_start:b.recorded===true,transcribe_on_end:b.transcript===true});
  if(!meeting?.id)throw Error('Missing meeting');
@@ -703,6 +705,7 @@ module.exports = async function handler(req, res) {
        if(!privateProof||typeof privateProof.s!=='string'||(privateProof.independent===true?['kostyaMemorySuggest','artistVideoToken']:['kostyaMemorySuggest','lukasVideoToken','artistVideoToken','lukasRealtimeSession']).includes(body.action)||body.teacher!==privateProof.character||body.language!==privateProof.language)return res.status(403).json({error:'Private lesson expired or invalid.'});
        const allowed=privateProof.guestInvite===true?await lukasGuestRpc('webilang_lukas_guest_consume',{p_id:privateProof.s,p_action:body.action}):await aiRpc(req,privateProof.independent===true?'webilang_lukas_consume':'webilang_ai_lesson_consume',{p_id:privateProof.s,p_action:body.action});
        if(allowed.status!==200||allowed.data!==true)return res.status(allowed.status===200?403:allowed.status).json({error:allowed.error||'Private lesson has ended or reached its usage limit.'});
+       if(privateProof.direct===true&&!['lukasRealtimeSession','lukasVideoToken'].includes(body.action))return res.status(403).json({error:'Direct lesson supports native Qwen and Simli only.'});
        inv=privateProof;
        // No access to teacher-only memory, screen images, or administration.
        body.approvedRules=[];body.chazRules=[];body.teachingRules=[];body.participantMemory=[];body.memoryConsent=false;body.screenImage='';body.screenConsent=false;
@@ -734,7 +737,7 @@ module.exports = async function handler(req, res) {
       }
       if(body.action==='lukasVideoToken'){
        if(character!=='lukas'||(!roomOwner&&privateProof?.independent!==true)||(privateProof&&privateProof.independent!==true))return res.status(403).json({error:'Lukas classroom owner or invited student only.'});
-       const r=await fetch('https://api.simli.ai/compose/token',{method:'POST',headers:{'x-simli-api-key':process.env.SIMLI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({faceId:process.env.SIMLI_LUKAS_FACE_ID,maxSessionLength:privateProof?.independent===true?1440:3600,maxIdleTime:600,handleSilence:true}),signal:AbortSignal.timeout(12000)});
+       const r=await fetch('https://api.simli.ai/compose/token',{method:'POST',headers:{'x-simli-api-key':process.env.SIMLI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({faceId:process.env.SIMLI_LUKAS_FACE_ID,maxSessionLength:privateProof?.independent===true?1440:3600,maxIdleTime:600,handleSilence:privateProof?.direct!==true}),signal:AbortSignal.timeout(12000)});
        if(!r.ok)return res.status(502).json({error:'Simli session declined (HTTP '+r.status+'). Check face ID, quota and API permissions.'});
        const d=await r.json();if(typeof d.session_token!=='string'||!d.session_token)return res.status(502).json({error:'Simli returned no session token.'});
        return res.status(200).json({sessionToken:d.session_token,maxSeconds:privateProof?.independent===true?1440:3600});
