@@ -30,7 +30,7 @@
   const id=state.pageSection||'read',tab=doc.querySelector('.nav button[data-go="'+id+'"]');
   if(tab&&!doc.getElementById(id)?.classList.contains('active')){applying=true;try{tab.click();}finally{applying=false;}}
  }
- function selectArtTab(){if(studentPresenting()||state.kind!=='page'||state.page!=='art-lab')return;try{applying=true;V()?.switchTo(frame.contentDocument,state,state.pageSection||'p0');}catch{}finally{applying=false;}}
+ function selectArtTab(){if(studentPresenting()||state.kind!=='page'||!['art-lab','art-value'].includes(state.page))return;try{applying=true;V()?.switchTo(frame.contentDocument,state,state.pageSection||M.pageSections(state.page)[0].id);}catch{}finally{applying=false;}}
  function currentPrompt(){
   const doc=happinessDoc();
   if(!doc||state.pageSection!=='speaking')return '';
@@ -41,7 +41,7 @@
  frame.addEventListener('load',()=>{
   loaded=false;detachObserver();window.classroomFollow?.frameLoaded();
   try{
-   if(state.kind==='page'&&state.page==='art-lab'){loaded=true;const doc=frame.contentDocument;doc.addEventListener('click',e=>{const tab=e.target.closest?.('#nav button[aria-controls]');if(!tab||applying||studentPresenting())return;const id=tab.getAttribute('aria-controls');if(!M.artSections.some(x=>x.id===id))return;e.preventDefault();e.stopImmediatePropagation();if(host()&&!busy&&id!==state.pageSection)manual({action:'open_page_section',pageSection:id});},true);selectArtTab();return;}
+   if(state.kind==='page'&&['art-lab','art-value'].includes(state.page)){loaded=true;const doc=frame.contentDocument;doc.addEventListener('click',e=>{const tab=e.target.closest?.('#nav button[aria-controls]');if(!tab||applying||studentPresenting())return;const id=tab.getAttribute('aria-controls');if(!M.pageSections(state.page).some(x=>x.id===id))return;e.preventDefault();e.stopImmediatePropagation();if(host()&&!busy&&id!==state.pageSection)manual({action:'open_page_section',pageSection:id});},true);selectArtTab();return;}
    const happiness=happinessDoc();
    if(happiness){
     loaded=true;happiness.addEventListener('click',e=>{
@@ -72,7 +72,7 @@
   el('lessonStage').classList.toggle('hidden',!open);el('room').classList.toggle('material-open',open);window.classroomLayout?.materialChanged(open);window.classroomFollow?.materialChanged(M.normalize(state));awareness();
   el('lessonNav').classList.toggle('hidden',!host());el('lessonStudentInfo').classList.toggle('hidden',host());
   if(!open){if(!connected()&&state.kind!=='closed')return;if(frame.hasAttribute('src')){detachObserver();frame.removeAttribute('src');loaded=false;}return;}
-  const page=state.kind==='page',happiness=page&&state.page==='happiness',art=page&&state.page==='art-lab',navigable=happiness||art;
+  const page=state.kind==='page',happiness=page&&state.page==='happiness',art=page&&['art-lab','art-value'].includes(state.page),navigable=happiness||art;
   el('lessonPrev').classList.toggle('hidden',page&&!navigable);el('lessonNext').classList.toggle('hidden',page&&!navigable);el('lessonSection').classList.toggle('hidden',page&&!navigable);
   if(page){const p=M.pages.find(x=>x.id===state.page),section=navigable?M.pageSections(state.page).find(x=>x.id===(state.pageSection||M.pageSections(state.page)[0].id)):null;el('lessonMaterialTitle').textContent=p.title+(section?' · '+section.title:'');el('lessonSlide').classList.add('hidden');frame.classList.remove('hidden');if(frame.getAttribute('src')!==p.path){detachObserver();loaded=false;frame.src=p.path;}else if(happiness)selectHappinessTab();else if(art)selectArtTab();el('lessonClose').disabled=busy;
    if(navigable){updateSelect();const list=M.pageSections(state.page),i=list.indexOf(section);el('lessonPrev').disabled=busy||i===0;el('lessonNext').disabled=busy||i===list.length-1;el('lessonSection').disabled=busy;}return;}
@@ -128,7 +128,7 @@
  el('lessonPresentation').onclick=()=>manual({action:'show_presentation',slide:1});
  el('lessonPrev').onclick=()=>manual({action:'previous_page'});el('lessonNext').onclick=()=>manual({action:'next_page'});
  el('lessonClose').onclick=()=>manual({action:'close_materials'});
- el('lessonSection').onchange=()=>manual(state.kind==='slides'?{action:'go_to_slide',slide:Number(el('lessonSection').value)}:state.kind==='page'&&['happiness','art-lab'].includes(state.page)?{action:'open_page_section',pageSection:el('lessonSection').value}:{action:'open_section',section:el('lessonSection').value});
+ el('lessonSection').onchange=()=>manual(state.kind==='slides'?{action:'go_to_slide',slide:Number(el('lessonSection').value)}:state.kind==='page'&&['happiness','art-lab','art-value'].includes(state.page)?{action:'open_page_section',pageSection:el('lessonSection').value}:{action:'open_section',section:el('lessonSection').value});
  el('lessonAI').onchange=()=>{sync();say(el('lessonAI').checked?'AI teacher can navigate Jobs & Money and Happiness.':'You control the materials.');};
  el('lessonTakeover').onclick=()=>{el('lessonAI').checked=false;sync();say('You control the materials.');};
  const root=el('wlOtherMaterials');for(const p of M.pages){const b=document.createElement('button'),sub=document.createElement('span');b.type='button';b.className='wl-material-card';b.dataset.materialPage=p.id;b.textContent=p.title;sub.textContent=p.level;b.append(sub);b.onclick=()=>manual({action:'open_page',page:p.id});root.append(b);}
@@ -178,5 +178,5 @@
  el('wlAskMaterial').addEventListener('mousedown',e=>e.preventDefault());
  el('wlAskMaterial').onclick=()=>window.classroomKostya?.askMaterial?.();
 
- window.classroomMaterials={sync,reset,receive,closeRequested,openForTeacher:async id=>{if(!host())return false;const a=id==='jobs'?{action:'open_module',section:'vocab'}:M.pages.some(p=>p.id===id)?{action:'open_page',page:id}:null;const next=a&&M.apply(state,a);return !!next&&await publish(next);},openRequested:async (id,owner)=>{if(!host()||typeof owner!=='string'||!owner)return false;const a=id==='jobs'?{action:'open_module',section:'vocab'}:M.pages.some(p=>p.id===id)?{action:'open_page',page:id}:null;const next=a&&M.apply(state,a);return !!next&&await publish(next,false,owner);},viewState:()=>M.normalize(state),moduleView:view,materialReady,awareness,markRead,materialContext:visibleMaterial,currentTopic:()=>state.kind==='page'?M.pages.find(p=>p.id===state.page).title:state.kind==='module'||state.kind==='slides'?'Jobs & Money':'',aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked&&(state.kind!=='page'||['happiness','art-lab'].includes(state.page)),materialState:{...state},discussionPrompt:currentPrompt(),...visibleMaterial()}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy||window.classroomMobileShare?.nativeHost?.()||el('room').classList.contains('remote-screen-open')||el('room').classList.contains('attachment-open')||(state.kind==='page'&&!['happiness','art-lab'].includes(state.page)))return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
+ window.classroomMaterials={sync,reset,receive,closeRequested,openForTeacher:async id=>{if(!host())return false;const a=id==='jobs'?{action:'open_module',section:'vocab'}:M.pages.some(p=>p.id===id)?{action:'open_page',page:id}:null;const next=a&&M.apply(state,a);return !!next&&await publish(next);},openRequested:async (id,owner)=>{if(!host()||typeof owner!=='string'||!owner)return false;const a=id==='jobs'?{action:'open_module',section:'vocab'}:M.pages.some(p=>p.id===id)?{action:'open_page',page:id}:null;const next=a&&M.apply(state,a);return !!next&&await publish(next,false,owner);},viewState:()=>M.normalize(state),moduleView:view,materialReady,awareness,markRead,materialContext:visibleMaterial,currentTopic:()=>state.kind==='page'?M.pages.find(p=>p.id===state.page).title:state.kind==='module'||state.kind==='slides'?'Jobs & Money':'',aiContext:()=>({allowMaterials:host()&&el('lessonAI').checked&&(state.kind!=='page'||['happiness','art-lab','art-value'].includes(state.page)),materialState:{...state},discussionPrompt:currentPrompt(),...visibleMaterial()}),executeAI:async a=>{if(!host()||!el('lessonAI').checked||busy||window.classroomMobileShare?.nativeHost?.()||el('room').classList.contains('remote-screen-open')||el('room').classList.contains('attachment-open')||(state.kind==='page'&&!['happiness','art-lab','art-value'].includes(state.page)))return false;const next=M.apply(state,a);return !!next&&await publish(next);}};
 })();
