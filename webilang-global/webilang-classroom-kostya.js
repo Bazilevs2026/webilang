@@ -177,9 +177,9 @@ function teacherFloor(text,roster){
   el('chazVoiceStart').disabled=leadArmed||!ready||voiceOn||!el('chazVoiceConsent').checked||!window.MediaRecorder;el('chazVoiceStop').disabled=!voiceOn;el('chazCheckUnderstanding').disabled=!ready&&!(phase==='ready'&&botJoined()&&clip?.auto);el('chazGesture').disabled=!ready||gestureBusy||!api?.self?.videoEnabled;artistControls();
  }
  async function request(action,data={},binary=false,signal){
-  const token=(await authClient.auth.getSession()).data.session?.access_token;
-  if(!token)throw Error(privateAI?'Sign in to your Webilang account again.':'Sign in to your teacher account again.');
-  const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,...(privateAI?{aiLesson:aiLessonProof}:{invite:roomInvite,resume:roomResume}),language:el('kostyaLanguage').value,...data,teacher:activeArtist?.useKostya?'kostya':selected,...(activeArtist&&['kostyaJoin','kostyaReply','kostyaSpeech','artistVideoToken'].includes(action)?{artistRole:rolePayload(action)}: {})}),signal});
+  const token=scheduledLukas?'':(await authClient.auth.getSession()).data.session?.access_token;
+  if(!scheduledLukas&&!token)throw Error(privateAI?'Sign in to your Webilang account again.':'Sign in to your teacher account again.');
+  const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({action,...(privateAI?{aiLesson:aiLessonProof}:{invite:roomInvite,resume:roomResume}),language:el('kostyaLanguage').value,...data,teacher:activeArtist?.useKostya?'kostya':selected,...(activeArtist&&['kostyaJoin','kostyaReply','kostyaSpeech','artistVideoToken'].includes(action)?{artistRole:rolePayload(action)}: {})}),signal});
   if(!response.ok){let d={};try{d=await response.json()}catch{}throw Error(d.error||'HTTP '+response.status);}
   return binary?{bytes:await response.arrayBuffer(),voice:response.headers.get('X-Webilang-Voice')}:response.json();
  }
