@@ -571,6 +571,12 @@ async function sendClassroomInvitation(req,res,body){
 }
 
 
+async function lukasGuestRpc(fn,args){
+ try{
+ const r=await fetch(CLASSROOM_AUTH_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:CLASSROOM_AUTH_PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(10000)});
+ const d=await r.json();return r.ok?{status:200,data:d}:{status:503,error:'Guest AI lessons unavailable. Ask Webilang to apply the guest migration.'};
+ }catch{return {status:503,error:'Guest lesson authorization unavailable.'};}
+}
 async function scheduleLukas(req,res,body){
  const teacher=await classroomTeacher(req);
  if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
@@ -589,7 +595,7 @@ async function scheduleLukas(req,res,body){
  const link='https://'+domain+'/webilang-global/webilang-classroom.html?mode=ai&scheduled='+encodeURIComponent(q.data);
  try{
  const transport=require('nodemailer').createTransport({host:SMTP_HOST,port:Number(SMTP_PORT),secure:SMTP_PORT==='465',requireTLS:SMTP_PORT==='587',auth:{user:SMTP_USER,pass:SMTP_PASSWORD},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000,tls:{minVersion:'TLSv1.2'}});
- const sent=await transport.sendMail({from:{name:'Lucas | Webilang AI Teacher',address:SMTP_USER},to:email,subject:'Webilang · '+topic,text:['Hi!','','Join Lucas for a 21-minute English lesson: '+topic,'Start: '+when,'One minute of small talk and twenty minutes of art discussion.','','Join here: '+link,'','Sign in with the invited email address, allow microphone access and agree to AI processing. Scheduled lessons can be started up to 15 minutes late.','','See you in class!','Webilang'].join('\n'),disableFileAccess:true,disableUrlAccess:true});
+ const sent=await transport.sendMail({from:{name:'Lucas | Webilang AI Teacher',address:SMTP_USER},to:email,subject:'Webilang · '+topic,text:['Hi!','','Join Lucas for a 21-minute English lesson: '+topic,'Start: '+when,'One minute of small talk and twenty minutes of art discussion.','','Join here: '+link,'','No account is needed. Open your private link, enter your name, allow microphone access and agree to AI processing. Scheduled lessons can be started up to 15 minutes late.','','See you in class!','Webilang'].join('\n'),disableFileAccess:true,disableUrlAccess:true});
  return res.status(200).json({scheduled:true,accepted:!!sent.accepted?.length,link,when});
  }catch(e){console.error('Lukas invitation SMTP:',String(e?.code||'UNKNOWN'));return res.status(200).json({scheduled:true,accepted:false,link,when});}
 }
@@ -597,19 +603,19 @@ async function accessLukas(req,res,body){
  if(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/i.test(body.id))return res.status(400).json({error:'Invalid lesson link.'});
  const activate=body.action==='activateLukas';
  if(activate&&body.consent!==true)return res.status(400).json({error:'Agree to AI audio processing first.'});
- const q=await aiRpc(req,'webilang_lukas_access',{p_id:body.id,p_activate:activate});
+ const q=await lukasGuestRpc('webilang_lukas_guest_access',{p_id:body.id,p_activate:activate});
  if(q.status!==200)return res.status(q.status).json({error:q.error});
  const b=q.data;
- if(!b||b.status==='denied')return res.status(403).json({error:'Sign in with the verified email address that received this invitation.'});
+ if(!b||b.status==='denied')return res.status(403).json({error:'Invalid or unavailable private invitation. Ask Webilang for a fresh link.'});
  if(b.status!=='active')return res.status(200).json(b);
  try{
  const meeting=await cfPost('/meetings',{title:'Webilang · Private Lukas lesson',record_on_start:false});
  if(!meeting?.id)throw Error('Missing meeting');
  const participant=await cfPost('/meetings/'+encodeURIComponent(meeting.id)+'/participants',{name:safeName(body.name),preset_name:process.env.CF_RTK_PRESET_HOST||'group_call_host',custom_participant_id:crypto.randomUUID(),token:participantWindow(b.expires*1000)});
  if(!participant?.token||!participant?.id)throw Error('Missing participant');
- const proof=aiProof({m:meeting.id,h:participant.id,o:b.owner,s:b.id,e:b.expires,character:'lukas',language:'en',level:b.level,minutes:21,format:'structured',moduleId:'art-value',topic:b.topic,independent:true});
+ const proof=aiProof({m:meeting.id,h:participant.id,s:b.id,e:b.expires,character:'lukas',language:'en',level:b.level,minutes:21,format:'structured',moduleId:'art-value',topic:b.topic,independent:true,guestInvite:true});
  return res.status(200).json({status:'active',authToken:participant.token,hostId:participant.id,aiLesson:proof,expiresAt:b.expires*1000,topic:b.topic,plan:{topic:b.topic,brief:b.brief,stages:['One-minute small talk','Art discussion and vocabulary','Collector roleplay','Feedback and closing']},config:{teacher:'lukas',language:'en',level:b.level,minutes:21,format:'structured',moduleId:'art-value'},recorded:false,recordingMode:'off',transcript:false});
- }catch(e){await aiRpc(req,'webilang_lukas_end',{p_id:b.id});return res.status(502).json({error:'Unable to create the AI classroom. Ask the administrator for a replacement invitation.'});}
+ }catch(e){await lukasGuestRpc('webilang_lukas_guest_end',{p_id:b.id});return res.status(502).json({error:'Unable to create the AI classroom. Ask the administrator for a replacement invitation.'});}
 }
 
 module.exports = async function handler(req, res) {
@@ -671,7 +677,7 @@ module.exports = async function handler(req, res) {
     if(body.action==='endAiLesson'){
       const proof=verifySigned(body.aiLesson,'ai-lesson-finish');
       if(!proof||typeof proof.s!=='string')return res.status(403).json({error:'Private lesson has expired.'});
-      if(proof.independent===true){const ended=await aiRpc(req,'webilang_lukas_end',{p_id:proof.s});return res.status(ended.status===200&&ended.data===true?200:403).json({ended:ended.data===true});}
+      if(proof.independent===true){const ended=proof.guestInvite===true?await lukasGuestRpc('webilang_lukas_guest_end',{p_id:proof.s}):await aiRpc(req,'webilang_lukas_end',{p_id:proof.s});return res.status(ended.status===200&&ended.data===true?200:403).json({ended:ended.data===true});}
       const turns=(Array.isArray(body.turns)?body.turns:[]).slice(-80).filter(t=>t&&['user','assistant'].includes(t.role)&&typeof t.content==='string').map(t=>({role:t.role,content:t.content.slice(0,700)}));
       if(body.saveFeedback===true&&turns.some(t=>t.role==='user'&&t.content.trim().length>0)){
        const claim=await aiRpc(req,'webilang_ai_feedback_claim',{p_id:proof.s});
@@ -694,7 +700,7 @@ module.exports = async function handler(req, res) {
       if(privateLesson){
        privateProof=verifySigned(body.aiLesson,'ai-lesson');
        if(!privateProof||typeof privateProof.s!=='string'||(privateProof.independent===true?['kostyaMemorySuggest','artistVideoToken']:['kostyaMemorySuggest','lukasVideoToken','artistVideoToken','lukasRealtimeSession']).includes(body.action)||body.teacher!==privateProof.character||body.language!==privateProof.language)return res.status(403).json({error:'Private lesson expired or invalid.'});
-       const allowed=await aiRpc(req,privateProof.independent===true?'webilang_lukas_consume':'webilang_ai_lesson_consume',{p_id:privateProof.s,p_action:body.action});
+       const allowed=privateProof.guestInvite===true?await lukasGuestRpc('webilang_lukas_guest_consume',{p_id:privateProof.s,p_action:body.action}):await aiRpc(req,privateProof.independent===true?'webilang_lukas_consume':'webilang_ai_lesson_consume',{p_id:privateProof.s,p_action:body.action});
        if(allowed.status!==200||allowed.data!==true)return res.status(allowed.status===200?403:allowed.status).json({error:allowed.error||'Private lesson has ended or reached its usage limit.'});
        inv=privateProof;
        // No access to teacher-only memory, screen images, or administration.
