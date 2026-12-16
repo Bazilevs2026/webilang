@@ -641,11 +641,17 @@ module.exports = async function handler(req, res) {
     try { if (new URL(origin).host !== host) return res.status(403).json({ error: 'Cross-origin request rejected' }); }
     catch (_) { return res.status(403).json({ error: 'Invalid origin' }); }
   }
-  const configured = ['CF_RTK_ACCOUNT_ID', 'CF_RTK_APP_ID', 'CF_RTK_API_TOKEN', 'WEBILANG_RTK_HOST_CODE'].every(key => !!process.env[key]);
-  if (!configured) return res.status(503).json({ error: 'RealtimeKit is not configured yet. The administrator must add four Vercel environment variables.' });
   try {
     const raw = req.body;
     const body = typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
+    // Direct Lukas uses Qwen + Simli and must not depend on Cloudflare.
+    // All signed operations still require the existing private signing secret.
+    if(!getSecret())return res.status(503).json({error:'Webilang lesson signing is not configured for this deployment. Set WEBILANG_RTK_HOST_CODE in Preview.'});
+    const directEntry=['scheduleLukas','inspectLukas','activateLukas'].includes(body.action)&&body.direct===true;
+    const directOnly=['lukasObserveObject','appendLukasReport','finishLukasReport','markLukasStarted','archiveLukasTurns','recallLukasMemory','saveLukasMemory','clearLukasMemory'].includes(body.action);
+    const directMedia=['lukasRealtimeSession','lukasVideoToken','endAiLesson'].includes(body.action)&&verifySigned(body.aiLesson,body.action==='endAiLesson'?'ai-lesson-finish':'ai-lesson')?.direct===true;
+    const cfConfigured=['CF_RTK_ACCOUNT_ID','CF_RTK_APP_ID','CF_RTK_API_TOKEN'].every(key=>!!process.env[key]);
+    if(!cfConfigured&&!directEntry&&!directOnly&&!directMedia)return res.status(503).json({error:'RealtimeKit is not configured for conventional classrooms. Lukas Direct does not require it.'});
     const name = safeName(body.name);
 
 
