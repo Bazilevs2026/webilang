@@ -641,7 +641,7 @@ module.exports = async function handler(req, res) {
        if(!key||!/^ws-[a-zA-Z0-9]+$/.test(workspace||''))return res.status(503).json({error:'Existing Qwen Singapore workspace configuration missing.'});
        const sdp=body.sdp;
        if(typeof sdp!=='string'||sdp.length>150000||!sdp.startsWith('v=0')||!sdp.includes('m=audio')||sdp.includes('m=video'))return res.status(400).json({error:'Invalid audio-only SDP offer.'});
-       const voice=process.env.ALIBABA_QWEN_LUKAS_VOICE_ID||process.env.ALIBABA_QWEN_CHAZ_VOICE_ID||'Aiden';
+       const voice='Harvey'; // Teacher-selected native Qwen voice for the Lukas Realtime pilot only.
        const upstream=await fetch('https://'+workspace+'.ap-southeast-1.maas.aliyuncs.com/api/v1/webrtc/realtime?model=qwen3.8-omni-flash-realtime',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/sdp'},body:sdp.endsWith('\r\n')?sdp:sdp+'\r\n',signal:AbortSignal.timeout(30000)});
        const answer=await upstream.text();
        if(!upstream.ok||!answer.startsWith('v=0'))return res.status(502).json({error:'Qwen WebRTC negotiation failed (HTTP '+upstream.status+').'});
