@@ -22,3 +22,7 @@ test('all durations generate detailed plans and reject invalid input',()=>{
  for(const minutes of [10,20,40,60]){const p=lesson({module:'art-lab',level:'B1',minutes});assert.equal(p.minutes,minutes);assert.ok(p.topic);assert.ok(p.brief.length>200);assert.ok(p.stages.length>=5);assert.match(p.stages.at(-1),new RegExp('–'+minutes+' min'));}
  assert.throws(()=>lesson({module:'art-lab',level:'B1',minutes:100}));
 });
+test('multi-engine choices opt-in and allowlisted',()=>{
+ const {voiceEngine}=handler._test;const old=process.env.LIVEKIT_LAB_MULTI_ENGINE;
+ try{delete process.env.LIVEKIT_LAB_MULTI_ENGINE;assert.equal(voiceEngine(),'openai');assert.throws(()=>voiceEngine('qwen-3.8'));process.env.LIVEKIT_LAB_MULTI_ENGINE='1';for(const engine of ['openai','openai-mini','qwen-3.8','qwen-3.5'])assert.equal(voiceEngine(engine),engine);assert.throws(()=>voiceEngine('attacker-url'));}finally{if(old===undefined)delete process.env.LIVEKIT_LAB_MULTI_ENGINE;else process.env.LIVEKIT_LAB_MULTI_ENGINE=old;}
+});

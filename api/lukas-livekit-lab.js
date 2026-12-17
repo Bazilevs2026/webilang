@@ -5,6 +5,8 @@ const SB = 'https://molfznxvxuhuaklyfmmc.supabase.co';
 const PK = 'sb_publishable_m4NmBJBx8Lnibu69Vwd1mQ_C5iPw0bI';
 const AGENT = 'webilang-lukas-lab';
 const PREFIX = 'wl-lukas-lab-';
+const engines = () => process.env.LIVEKIT_LAB_MULTI_ENGINE === '1' ? ['openai','openai-mini','qwen-3.8','qwen-3.5'] : ['openai'];
+function voiceEngine(value) { const engine=value===undefined?'openai':value; if(!engines().includes(engine))throw Error('Selected voice engine is not enabled.'); return engine; }
 const config = () => {
   const {LIVEKIT_LAB_ENABLED: enabled, LIVEKIT_URL: url, LIVEKIT_API_KEY: key, LIVEKIT_API_SECRET: secret} = process.env;
   if (enabled !== '1' || !url || !key || !secret) return null;
@@ -57,18 +59,18 @@ function lesson(body){
 module.exports=async function handler(req,res){
   res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');
   const c=config();
-  if(req.method==='GET')return res.status(200).json({configured:!!c,agent:AGENT});
+  if(req.method==='GET')return res.status(200).json({configured:!!c,agent:AGENT,engines:engines()});
   if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
   if(!c)return res.status(503).json({error:'LiveKit Lab is not enabled. The teacher must configure the LiveKit project and deploy the agent worker.'});
   const b=req.body||{};
   try{
     if(b.action==='create'){
       if(!await teacher(req))return res.status(403).json({error:'Sign in to your verified Webilang teacher account.'});
-      let p;try{p=lesson(b);}catch(e){return res.status(400).json({error:e.message});}
+      let p,engine;try{p=lesson(b);engine=voiceEngine(b.engine);}catch(e){return res.status(400).json({error:e.message});}
       const count=Number(b.students);
       if(!Number.isInteger(count)||count<1||count>3)return res.status(400).json({error:'Choose 1–3 test learners.'});
       const room=PREFIX+hex(),expiresAt=Date.now()+(p.minutes+5)*60000;
-      const metadata={v:1,room,phase:'waiting',topic:p.topic,minutes:p.minutes,expiresAt};
+      const metadata={v:1,room,phase:'waiting',topic:p.topic,minutes:p.minutes,expiresAt,engine};
       await rpc(c,'RoomService','CreateRoom',{name:room,empty_timeout:300,departure_timeout:300,max_participants:count+3,metadata:JSON.stringify(metadata)},{roomCreate:true});
       try{
         await rpc(c,'AgentDispatchService','CreateDispatch',{agent_name:AGENT,room,metadata:JSON.stringify({...p,...metadata})},{roomAdmin:true,room});
@@ -76,18 +78,21 @@ module.exports=async function handler(req,res){
       const make=role=>invite(c,{v:1,room,id:role+'-'+hex(),exp:expiresAt});
       return res.status(200).json({room,plan:p,expiresAt,invites:Array.from({length:count},()=>make('learner')),supervisor:make('supervisor')});
     }
-    if(b.action==='join'){
+    if(b.action==='join'||b.action==='inspect'){
       const claim=unpack(c,b.invite),name=nameOf(b.name);
-      if(!claim||!name||b.consent!==true)return res.status(403).json({error:'A valid invitation, display name and AI consent are required.'});
+      if(!claim||(b.action==='join'&&(!name||b.consent!==true)))return res.status(403).json({error:'A valid invitation, display name and AI consent are required.'});
       const listed=await rpc(c,'RoomService','ListRooms',{names:[claim.room]},{roomList:true});
       const room=(listed.rooms||[]).find(x=>x.name===claim.room);
       if(!room)return res.status(410).json({error:'This lab classroom has closed.'});
       let meta;try{meta=JSON.parse(room.metadata);}catch{}
       if(!meta||meta.v!==1||meta.room!==claim.room||meta.phase==='ended'||meta.expiresAt<=Date.now())return res.status(410).json({error:'This lab classroom has closed.'});
+      const engine=meta.engine||'openai';
+      if(b.action==='inspect')return res.status(200).json({engine});
+      if((engine!=='openai'||b.engine!==undefined)&&b.engine!==engine)return res.status(409).json({error:'Voice engine changed; reload and review consent.'});
       const token=jwt(c,{roomJoin:true,room:claim.room,canPublish:true,canSubscribe:true,canPublishData:true,canUpdateOwnMetadata:false},claim.id,name,60);
       return res.status(200).json({url:c.url,token,topic:meta.topic,role:claim.id.startsWith('learner-')?'learner':'supervisor'});
     }
     return res.status(400).json({error:'Unknown action'});
   }catch(e){console.error('LiveKit lab:',e.message);return res.status(502).json({error:'LiveKit Lab service could not complete the request. Check configuration and worker logs.'});}
 };
-module.exports._test={config,jwt,invite,unpack,lesson};
+module.exports._test={config,jwt,invite,unpack,lesson,voiceEngine};
