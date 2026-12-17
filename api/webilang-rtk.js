@@ -869,7 +869,7 @@ module.exports = async function handler(req, res) {
       if(body.action==='lukasVideoToken'){
        if(character!=='lukas'||(!roomOwner&&privateProof?.independent!==true)||(privateProof&&privateProof.independent!==true))return res.status(403).json({error:'Lukas classroom owner or invited student only.'});
        const maxSeconds=(privateProof?.direct===true||privateProof?.group===true)?Math.min((privateProof.minutes+4)*60,3840,Math.max(60,Math.ceil(privateProof.e-Date.now()/1000))):privateProof?.independent===true?1440:3840;
-       const r=await fetch('https://api.simli.ai/compose/token',{method:'POST',headers:{'x-simli-api-key':process.env.SIMLI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({faceId:process.env.SIMLI_LUKAS_FACE_ID,maxSessionLength:maxSeconds,maxIdleTime:600,handleSilence:privateProof?.direct!==true}),signal:AbortSignal.timeout(12000)});
+       const r=await fetch('https://api.simli.ai/compose/token',{method:'POST',headers:{'x-simli-api-key':process.env.SIMLI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({faceId:process.env.SIMLI_LUKAS_FACE_ID,maxSessionLength:maxSeconds,maxIdleTime:600,handleSilence:privateProof?.direct!==true&&privateProof?.group!==true}),signal:AbortSignal.timeout(12000)});
        if(!r.ok)return res.status(502).json({error:'Simli session declined (HTTP '+r.status+'). Check face ID, quota and API permissions.'});
        const d=await r.json();if(typeof d.session_token!=='string'||!d.session_token)return res.status(502).json({error:'Simli returned no session token.'});
        return res.status(200).json({sessionToken:d.session_token,maxSeconds});

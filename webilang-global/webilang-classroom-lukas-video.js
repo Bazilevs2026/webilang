@@ -6,7 +6,7 @@ function pcm16(buffer){
  for(let i=0;i<n;i++){const pos=i*buffer.sampleRate/16000,j=Math.floor(pos),r=pos-j;let x=0;for(const c of channels)x+=(c[j]||0)*(1-r)+(c[Math.min(j+1,c.length-1)]||0)*r;x=Math.max(-1,Math.min(1,x/channels.length));view.setInt16(i*2,Math.round(x*(x<0?32768:32767)),true);}
  return bytes;
 }
-export async function connectLukas({getToken,context,destination,signal,onLost=()=>{}}){
+export async function connectLukas({getToken,context,destination,signal,group=false,onLost=()=>{}}){
  let client=null,remote=null,gate=null,track=null,closed=false,turn=null,deadline=0,connectionTimer=0,connectionReject=null,meter=null,meterTimer=0,outputListeners=new Set();
  const video=document.createElement('video'),audio=document.createElement('audio');
  // These elements are SDK media anchors, not audible players. LiveKit can
@@ -24,7 +24,7 @@ export async function connectLukas({getToken,context,destination,signal,onLost=(
    Object.defineProperty(e,'volume',{configurable:true,get(){return volumeProp.get.call(this)},set(){volumeProp.set.call(this,0)}});
   }catch{}
   e.addEventListener('volumechange',()=>silence(e));e.addEventListener('play',()=>silence(e));e.addEventListener('loadedmetadata',()=>silence(e));
-  e.style.cssText='position:fixed;left:-10000px;top:0;width:2px;height:2px;pointer-events:none';e.setAttribute('aria-hidden','true');document.body.append(e);
+  e.style.cssText=group?'position:fixed;left:0;top:0;width:2px;height:2px;opacity:.001;pointer-events:none':'position:fixed;left:-10000px;top:0;width:2px;height:2px;pointer-events:none';e.setAttribute('aria-hidden','true');document.body.append(e);
  }
  video.playsInline=true;
  function dispose(){if(closed)return;closed=true;clearTimeout(deadline);clearTimeout(connectionTimer);clearInterval(meterTimer);outputListeners.clear();try{meter?.disconnect()}catch{}connectionReject?.(Error('Simli connection cancelled'));connectionReject=null;signal?.removeEventListener('abort',dispose);window.removeEventListener('pagehide',dispose);turn?.stop();try{remote?.disconnect();gate?.disconnect()}catch{}try{track?.stop()}catch{}try{Promise.resolve(client?.stop()).catch(()=>{})}catch{}for(const e of [video,audio]){e.pause();e.srcObject=null;e.remove();}}
@@ -39,12 +39,12 @@ export async function connectLukas({getToken,context,destination,signal,onLost=(
   client.on('stop',()=>lost('Simli session ended'));
   client.on('speaking',()=>{if(turn)turn.spoke=true;});
   client.on('silent',()=>{if(turn?.sentAll&&turn.spoke)turn.finish();});
-  const timed=new Promise((_,reject)=>{connectionReject=reject;connectionTimer=setTimeout(()=>reject(Error('Simli connection timed out')),20000);});
+  const timed=new Promise((_,reject)=>{connectionReject=reject;connectionTimer=setTimeout(()=>reject(Error('Simli connection timed out')),group?30000:20000);});
   await Promise.race([client.start(),timed]);clearTimeout(connectionTimer);connectionReject=null;
-  for(let i=0;i<30&&!closed;i++){if(video.srcObject?.getVideoTracks?.().some(t=>t.readyState==='live')&&audio.srcObject?.getAudioTracks?.().some(t=>t.readyState==='live'))break;await delay(100);}
+  for(let i=0;i<(group?100:30)&&!closed;i++){if(video.srcObject?.getVideoTracks?.().some(t=>t.readyState==='live')&&audio.srcObject?.getAudioTracks?.().some(t=>t.readyState==='live'))break;await delay(100);}
   if(closed)throw Error('Cancelled');
   const v=video.srcObject?.getVideoTracks?.().find(t=>t.readyState==='live'),a=audio.srcObject?.getAudioTracks?.().find(t=>t.readyState==='live');
-  if(!v||!a)throw Error('Simli did not provide both live media tracks');
+  if(!v||!a)throw Error('Simli did not provide '+(!v&&!a?'video or audio':!v?'video':'audio')+' track');
   // Publish only the remote, synchronized audio; muted HTML elements avoid local duplication.
   silence(video);silence(audio);
   remote=context.createMediaStreamSource(new MediaStream([a]));gate=context.createGain();gate.gain.value=0;remote.connect(gate);gate.connect(destination);meter=context.createAnalyser();meter.fftSize=512;gate.connect(meter);const levels=new Float32Array(meter.fftSize);meterTimer=setInterval(()=>{if(closed)return;meter.getFloatTimeDomainData(levels);let power=0;for(const x of levels)power+=x*x;const rms=Math.sqrt(power/levels.length);for(const fn of outputListeners){try{fn(rms,performance.now());}catch{}}},20);

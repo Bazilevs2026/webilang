@@ -61,7 +61,7 @@ test('group student leave is separate from tutor finish and opens the full plan'
  assert.match(html,/Leave classroom/);
  assert.match(html,/scheduledGroup&&!finished/);
  assert.match(html,/action:'pauseLukasGroup'/);
- assert.match(html,/detail.textContent=p.brief/);
+ assert.match(html,/function shareGroupLessonPlan/);assert.match(html,/groupPlanShared=true;groupSignalLast=0;showSharedGroupPlan/);assert.match(js,/current.warmupDone=true;if\(scheduledGroup\)shareGroupLessonPlan\(\)/);assert.doesNotMatch(html,/Waiting for classmates · Lukas starts when another student joins or after one minute/);
  assert.match(html,/groupPlanShown=true/);
  assert.match(js,/endLead\('Lesson finished\.'\);void leaveRoom\(true\)/);
  assert.match(sql,/now\(\)>=g.expires_at-interval '4 minutes'/);
