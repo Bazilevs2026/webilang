@@ -637,7 +637,7 @@ async function accessLukasGroup(req,res,body){
   if(!participant?.token||!participant?.id)throw Error('Missing participant');
   if(b.coordinator){const attached=await lukasGuestRpc('webilang_lukas_group_attach',{p_invite:id,p_key:key,p_host:participant.id});if(attached.status!==200||attached.data!==true)throw Error('Unable to designate group runtime');}
   const proof=b.coordinator?aiProof({m:b.meeting,h:participant.id,s:b.group,e:b.expires,character:'lukas',language:b.language,level:b.level,minutes:b.minutes,format:'structured',moduleId:b.module,topic:b.topic,independent:true,guestInvite:true,group:true,member:id,claim:key}):null;
-  return res.status(200).json({status:'active',group:true,coordinator:b.coordinator,authToken:participant.token,hostId:b.coordinator?participant.id:b.host,aiLesson:proof,expiresAt:b.expires*1000,topic:b.topic,size:b.size,plan:{brief:b.brief,stages:String(b.brief).split('\n').filter(x=>/^\d+–\d+ min/.test(x))},config:{teacher:'lukas',language:b.language,level:b.level,minutes:b.minutes,format:'structured',moduleId:b.module,group:true},recorded:false,recordingMode:'off',transcript:false});
+  return res.status(200).json({status:'active',group:true,presenceId:b.presenceId,coordinator:b.coordinator,authToken:participant.token,hostId:b.coordinator?participant.id:b.host,aiLesson:proof,expiresAt:b.expires*1000,topic:b.topic,size:b.size,plan:{brief:b.brief,stages:String(b.brief).split('\n').filter(x=>/^\d+–\d+ min/.test(x))},config:{teacher:'lukas',language:b.language,level:b.level,minutes:b.minutes,format:'structured',moduleId:b.module,group:true},recorded:false,recordingMode:'off',transcript:false});
  }catch(e){if(!b.rejoined)await lukasGuestRpc('webilang_lukas_group_release',{p_invite:id,p_key:key});return res.status(502).json({error:'Could not connect to the group classroom. Please retry.'});}
 }
 async function scheduleLukas(req,res,body){
@@ -726,6 +726,12 @@ module.exports = async function handler(req, res) {
 
 
     if(body.action==='scheduleLukasGroup')return await scheduleLukasGroup(req,res,body);
+    if(body.action==='lukasGroupPresence'){
+      const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+      if(![body.id,body.rejoinKey,body.presenceId].every(uuid))return res.status(400).json({error:'Invalid group presence.'});
+      const q=await lukasGuestRpc('webilang_lukas_group_presence',{p_invite:body.id,p_key:body.rejoinKey,p_presence:body.presenceId,p_leave:body.leave===true});
+      return res.status(q.status).json(q.data||{error:q.error});
+    }
     if(['inspectLukasGroup','activateLukasGroup'].includes(body.action))return await accessLukasGroup(req,res,body);
     if(body.action==='scheduleLukas')return await scheduleLukas(req,res,body);
     if(['inspectLukas','activateLukas'].includes(body.action))return await accessLukas(req,res,body);
