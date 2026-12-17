@@ -32,7 +32,7 @@ test('scheduler with missing supervised CEFR uses curriculum level and never fal
  assert.equal(elements.wlAdminLevel.value,'A2');assert.match(elements.wlAdminPlanStatus.textContent,/60 min/);
  assert.match(elements.wlAdminBrief.value,/52–60 min/);assert.match(elements.wlAdminBrief.value,/café/);
  elements.wlAdminMinutes.value='10';ctx.template();assert.match(elements.wlAdminBrief.value,/8–10 min/);assert.doesNotMatch(elements.wlAdminBrief.value,/52–60/);
- elements.wlLukasDelivery.value='independent';elements.wlAdminLevel.value='';ctx.template();assert.equal(elements.wlAdminBrief.value,'');
+ elements.wlLukasDelivery.value='independent';elements.wlAdminLevel.value='';ctx.template();assert.equal(elements.wlAdminLevel.value,'A2');assert.match(elements.wlAdminBrief.value,/8–10 min/);elements.wlLukasDelivery.value='autonomous-group';elements.wlAdminMinutes.value='60';ctx.template();assert.match(elements.wlAdminBrief.value,/52–60 min/);
 });
 test('live supervised stage follows the detailed lesson plan rather than generic pacing',()=>{
  const p=P.teacherPlan('jobs','B1','',60,'module');

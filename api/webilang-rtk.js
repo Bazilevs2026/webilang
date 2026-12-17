@@ -603,6 +603,42 @@ async function generateLukasGuide(plan,module){
   return lukasGuide.clean({...x,source:'ai'},plan)||fallback;
  }catch{return fallback;}
 }
+async function scheduleLukasGroup(req,res,body){
+ const teacher=await classroomTeacher(req);if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
+ const emails=Array.isArray(body.emails)?body.emails.map(e=>String(e).trim().toLowerCase()):[];
+ if(emails.length<2||emails.length>5||new Set(emails).size!==emails.length||emails.some(e=>e.length>254||!/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(e)))return res.status(400).json({error:'Enter 2–5 distinct student email addresses.'});
+ const p=universalPlans.teacherPlan(body.module,body.level,body.topic,body.minutes,body.module==='free'?'conversation':'module');
+ if(!p||!universalPlans.durations.includes(body.minutes))return res.status(400).json({error:'Choose a curriculum module, CEFR level and 10, 20, 40 or 60 minutes.'});
+ const capability=await lukasGuestRpc('webilang_lukas_group_supported',{});
+ if(capability.status!==200||capability.data!==true)return res.status(503).json({error:'Autonomous groups require the new Supabase migration: supabase/lukas-autonomous-groups.sql.'});
+ const issues=lukasDirectConfigIssues();if(issues.length)return res.status(503).json({error:'Lukas configuration incomplete: '+issues.join(', ')});
+ const topic=String(body.topic||p.title).replace(/[<>\x00-\x1f\x7f]/g,'').trim().slice(0,120),brief=String(body.brief||p.brief).slice(0,2500),zone=String(body.timezone||'UTC');
+ let start=null,when='Start when students join within 24 hours';
+ try{if(body.startMode==='scheduled'){if(!Number.isFinite(Date.parse(body.startsAt))||Date.parse(body.startsAt)<=Date.now()||Date.parse(body.startsAt)>Date.now()+60*86400000)throw Error();start=new Date(body.startsAt).toISOString();when=new Intl.DateTimeFormat('en-GB',{timeZone:zone,dateStyle:'full',timeStyle:'short'}).format(new Date(start))+' ('+zone+')';}else if(body.startMode!=='immediate')throw Error();new Intl.DateTimeFormat('en',{timeZone:zone});}catch{return res.status(400).json({error:'Choose a valid future start time and time zone.'});}
+ const domain=process.env.VERCEL_BRANCH_URL||'webilang-git-test-qwen-webilang.vercel.app';if(!/^[a-z0-9-]+\.vercel\.app$/i.test(domain))return res.status(503).json({error:'Classroom URL unavailable.'});
+ const meeting=await cfPost('/meetings',{title:'Webilang · Lukas group',record_on_start:false,transcribe_on_end:false});if(!meeting?.id)throw Error('Missing group meeting');
+ const q=await aiRpc(req,'webilang_lukas_group_schedule',{p_emails:emails,p_topic:topic,p_brief:brief,p_module:p.id,p_level:p.level,p_language:p.language,p_minutes:p.minutes,p_start:start,p_timezone:zone,p_meeting:meeting.id});
+ if(q.status!==200||!Array.isArray(q.data)||q.data.length!==emails.length)return res.status(q.status===200?503:q.status).json({error:q.error||'Unable to store group invitations.'});
+ const {SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASSWORD}=process.env;const smtpReady=!!(SMTP_HOST&&SMTP_USER&&SMTP_PASSWORD&&['465','587'].includes(SMTP_PORT));
+ const transport=smtpReady?require('nodemailer').createTransport({host:SMTP_HOST,port:Number(SMTP_PORT),secure:SMTP_PORT==='465',requireTLS:SMTP_PORT==='587',auth:{user:SMTP_USER,pass:SMTP_PASSWORD},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000,tls:{minVersion:'TLSv1.2'}}):null;
+ const results=await Promise.all(q.data.map(async row=>{const link='https://'+domain+'/webilang-global/webilang-classroom.html?mode=ai&group='+encodeURIComponent(row.invite);let accepted=false;if(transport)try{const sent=await transport.sendMail({from:{name:'Lukas | Webilang AI Teacher',address:SMTP_USER},to:row.email,subject:'Webilang group · '+topic,text:['Hi!','','Join Lukas and your classmates for a '+p.minutes+'-minute group lesson: '+topic,'Start: '+when,'','Your private invitation: '+link,'','No Webilang account or human teacher is needed. Use headphones, enter your name and agree to AI processing. Keep the classroom tab open. Please do not share your personal link.','','See you in class!','Webilang'].join('\n'),disableFileAccess:true,disableUrlAccess:true});accepted=!!sent.accepted?.length;}catch{}return {email:row.email,link,accepted};}));
+ return res.status(200).json({scheduled:true,accepted:results.every(r=>r.accepted),results,when,topic,level:p.level,minutes:p.minutes});
+}
+async function accessLukasGroup(req,res,body){
+ const id=body.id;if(typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return res.status(400).json({error:'Invalid group invitation.'});
+ const activate=body.action==='activateLukasGroup';if(activate&&body.consent!==true)return res.status(400).json({error:'Agree to AI processing first.'});
+ if(activate){const issues=lukasDirectConfigIssues();if(issues.length)return res.status(503).json({error:'Lukas is not configured in this deployment.'});}
+ const key=crypto.randomUUID(),q=await lukasGuestRpc('webilang_lukas_group_access',{p_invite:id,p_activate:activate,p_consent:body.consent===true,p_key:key});
+ if(q.status!==200)return res.status(q.status).json({error:q.error||'Group invitations unavailable.'});
+ const b=q.data;if(!b||b.status==='denied')return res.status(403).json({error:'Invalid group invitation.'});if(b.status!=='active')return res.status(200).json(b);
+ try{
+  const participant=await cfPost('/meetings/'+encodeURIComponent(b.meeting)+'/participants',{name:safeName(body.name),preset_name:b.coordinator?(process.env.CF_RTK_PRESET_HOST||'group_call_host'):(process.env.CF_RTK_PRESET_GUEST||'group_call_participant'),custom_participant_id:crypto.randomUUID(),token:participantWindow(b.expires*1000)});
+  if(!participant?.token||!participant?.id)throw Error('Missing participant');
+  if(b.coordinator){const attached=await lukasGuestRpc('webilang_lukas_group_attach',{p_invite:id,p_key:key,p_host:participant.id});if(attached.status!==200||attached.data!==true)throw Error('Unable to designate group runtime');}
+  const proof=b.coordinator?aiProof({m:b.meeting,h:participant.id,s:b.group,e:b.expires,character:'lukas',language:b.language,level:b.level,minutes:b.minutes,format:'structured',moduleId:b.module,topic:b.topic,independent:true,guestInvite:true,group:true,member:id,claim:key}):null;
+  return res.status(200).json({status:'active',group:true,coordinator:b.coordinator,authToken:participant.token,hostId:b.coordinator?participant.id:b.host,aiLesson:proof,expiresAt:b.expires*1000,topic:b.topic,size:b.size,plan:{brief:b.brief,stages:String(b.brief).split('\n').filter(x=>/^\d+–\d+ min/.test(x))},config:{teacher:'lukas',language:b.language,level:b.level,minutes:b.minutes,format:'structured',moduleId:b.module,group:true},recorded:false,recordingMode:'off',transcript:false});
+ }catch(e){await lukasGuestRpc('webilang_lukas_group_release',{p_invite:id,p_key:key});return res.status(502).json({error:'Could not connect to the group classroom. Please retry.'});}
+}
 async function scheduleLukas(req,res,body){
  const teacher=await classroomTeacher(req);
  if(teacher.status!==200)return res.status(teacher.status).json({error:teacher.error});
@@ -688,6 +724,8 @@ module.exports = async function handler(req, res) {
     const name = safeName(body.name);
 
 
+    if(body.action==='scheduleLukasGroup')return await scheduleLukasGroup(req,res,body);
+    if(['inspectLukasGroup','activateLukasGroup'].includes(body.action))return await accessLukasGroup(req,res,body);
     if(body.action==='scheduleLukas')return await scheduleLukas(req,res,body);
     if(['inspectLukas','activateLukas'].includes(body.action))return await accessLukas(req,res,body);
     if(body.action==='sendClassroomInvitation')return await sendClassroomInvitation(req,res,body);
@@ -766,7 +804,7 @@ module.exports = async function handler(req, res) {
     if(body.action==='endAiLesson'){
       const proof=verifySigned(body.aiLesson,'ai-lesson-finish');
       if(!proof||typeof proof.s!=='string')return res.status(403).json({error:'Private lesson has expired.'});
-      if(proof.independent===true){const ended=proof.direct&&proof.g?await lukasGuestRpc('webilang_lukas_direct_end',{p_id:proof.s,p_generation:proof.g}):proof.guestInvite===true?await lukasGuestRpc('webilang_lukas_guest_end',{p_id:proof.s}):await aiRpc(req,'webilang_lukas_end',{p_id:proof.s});return res.status(ended.status===200&&ended.data===true?200:403).json({ended:ended.data===true});}
+      if(proof.independent===true){const ended=proof.group===true?await lukasGuestRpc('webilang_lukas_group_end',{p_id:proof.s,p_invite:proof.member,p_key:proof.claim}):proof.direct&&proof.g?await lukasGuestRpc('webilang_lukas_direct_end',{p_id:proof.s,p_generation:proof.g}):proof.guestInvite===true?await lukasGuestRpc('webilang_lukas_guest_end',{p_id:proof.s}):await aiRpc(req,'webilang_lukas_end',{p_id:proof.s});return res.status(ended.status===200&&ended.data===true?200:403).json({ended:ended.data===true});}
       const turns=(Array.isArray(body.turns)?body.turns:[]).slice(-80).filter(t=>t&&['user','assistant'].includes(t.role)&&typeof t.content==='string').map(t=>({role:t.role,content:t.content.slice(0,700)}));
       if(body.saveFeedback===true&&turns.some(t=>t.role==='user'&&t.content.trim().length>0)){
        const claim=await aiRpc(req,'webilang_ai_feedback_claim',{p_id:proof.s});
@@ -790,7 +828,7 @@ module.exports = async function handler(req, res) {
        privateProof=verifySigned(body.aiLesson,'ai-lesson');
        if(!privateProof||typeof privateProof.s!=='string'||(privateProof.independent===true?['kostyaMemorySuggest','artistVideoToken']:['kostyaMemorySuggest','lukasVideoToken','artistVideoToken','lukasRealtimeSession']).includes(body.action)||body.teacher!==privateProof.character||body.language!==privateProof.language)return res.status(403).json({error:'Private lesson expired or invalid.'});
        if(privateProof.direct===true&&!['lukasRealtimeSession','lukasVideoToken'].includes(body.action))return res.status(403).json({error:'Direct lesson supports native Qwen and Simli only.'});
-       const allowed=privateProof.direct&&privateProof.g?await lukasGuestRpc('webilang_lukas_direct_consume',{p_id:privateProof.s,p_generation:privateProof.g,p_action:body.action}):privateProof.guestInvite===true?await lukasGuestRpc('webilang_lukas_guest_consume',{p_id:privateProof.s,p_action:body.action}):await aiRpc(req,privateProof.independent===true?'webilang_lukas_consume':'webilang_ai_lesson_consume',{p_id:privateProof.s,p_action:body.action});
+       const allowed=privateProof.group===true?await lukasGuestRpc('webilang_lukas_group_consume',{p_id:privateProof.s,p_invite:privateProof.member,p_key:privateProof.claim,p_action:body.action}):privateProof.direct&&privateProof.g?await lukasGuestRpc('webilang_lukas_direct_consume',{p_id:privateProof.s,p_generation:privateProof.g,p_action:body.action}):privateProof.guestInvite===true?await lukasGuestRpc('webilang_lukas_guest_consume',{p_id:privateProof.s,p_action:body.action}):await aiRpc(req,privateProof.independent===true?'webilang_lukas_consume':'webilang_ai_lesson_consume',{p_id:privateProof.s,p_action:body.action});
        if(allowed.status!==200||allowed.data!==true)return res.status(allowed.status===200?403:allowed.status).json({error:allowed.error||'Private lesson has ended or reached its usage limit.'});
 
        inv=privateProof;
@@ -824,7 +862,7 @@ module.exports = async function handler(req, res) {
       }
       if(body.action==='lukasVideoToken'){
        if(character!=='lukas'||(!roomOwner&&privateProof?.independent!==true)||(privateProof&&privateProof.independent!==true))return res.status(403).json({error:'Lukas classroom owner or invited student only.'});
-       const maxSeconds=privateProof?.direct===true?Math.min((privateProof.minutes+4)*60,3840,Math.max(60,Math.ceil(privateProof.e-Date.now()/1000))):privateProof?.independent===true?1440:3840;
+       const maxSeconds=(privateProof?.direct===true||privateProof?.group===true)?Math.min((privateProof.minutes+4)*60,3840,Math.max(60,Math.ceil(privateProof.e-Date.now()/1000))):privateProof?.independent===true?1440:3840;
        const r=await fetch('https://api.simli.ai/compose/token',{method:'POST',headers:{'x-simli-api-key':process.env.SIMLI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({faceId:process.env.SIMLI_LUKAS_FACE_ID,maxSessionLength:maxSeconds,maxIdleTime:600,handleSilence:privateProof?.direct!==true}),signal:AbortSignal.timeout(12000)});
        if(!r.ok)return res.status(502).json({error:'Simli session declined (HTTP '+r.status+'). Check face ID, quota and API permissions.'});
        const d=await r.json();if(typeof d.session_token!=='string'||!d.session_token)return res.status(502).json({error:'Simli returned no session token.'});

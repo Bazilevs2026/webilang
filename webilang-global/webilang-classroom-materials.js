@@ -94,11 +94,11 @@
   el('lessonTakeover').disabled=!el('lessonAI').checked;
   el('lessonModule').disabled=busy||!h;el('lessonPresentation').disabled=busy||!h;document.querySelectorAll('[data-material-page]').forEach(b=>b.disabled=busy||!h);
   if(!connected()){if(wasConnected){wasConnected=false;render();}return;}
-  if(!wasConnected){wasConnected=true;connectedAt=Date.now();render();if(h&&!privateAI)scheduleReplay();}
-  if(h&&!privateAI){const key=sharePeers().map(p=>p.userId||p.id).sort().join('|');if(key!==peersKey){peersKey=key;scheduleReplay();}}
+  if(!wasConnected){wasConnected=true;connectedAt=Date.now();render();if(h&&(!privateAI||scheduledGroup&&groupController))scheduleReplay();}
+  if(h&&(!privateAI||scheduledGroup&&groupController)){const key=sharePeers().map(p=>p.userId||p.id).sort().join('|');if(key!==peersKey){peersKey=key;scheduleReplay();}}
  }
  async function publish(next,replay=false,owner=''){
-  if(privateAI){if(!host()||!M.valid(next))return false;state=M.normalize(next);render();say(state.kind==='closed'?'Material closed.':'Lesson material open.');return true;}
+  if(privateAI&&!scheduledGroup){if(!host()||!M.valid(next))return false;state=M.normalize(next);render();say(state.kind==='closed'?'Material closed.':'Lesson material open.');return true;}
   if(!host()||busy||!M.valid(next)||!chatConnection||!chatAllowed()||typeof chatConnection.sendTextMessage!=='function'){if(!replay)say('Connect to classroom chat before sharing materials.');return false;}
   const g=generation,c=chatConnection;busy=true;sync();render();
   try{
@@ -122,7 +122,7 @@
   return true;
  }
  function reset(){lastRead=null;++generation;wasConnected=false;connectedAt=0;studentOwner='';clearTimeout(closeTimer);busy=false;state=M.initial();revision=0;lastTime=0;lastId='';peersKey='';clearTimeout(replayTimer);el('lessonAI').checked=false;detachObserver();render();say('');}
- function closeRequested(owner){if(!host()||!owner||studentOwner!==owner)return false;clearTimeout(closeTimer);if(busy){const g=generation;closeTimer=setTimeout(()=>{if(g===generation)closeRequested(owner);},250);return true;}studentOwner='';state=M.initial();render();say('Student presentation ended.');if(!privateAI)scheduleReplay();return true;}
+ function closeRequested(owner){if(!host()||!owner||studentOwner!==owner)return false;clearTimeout(closeTimer);if(busy){const g=generation;closeTimer=setTimeout(()=>{if(g===generation)closeRequested(owner);},250);return true;}studentOwner='';state=M.initial();render();say('Student presentation ended.');if(!privateAI||scheduledGroup&&groupController)scheduleReplay();return true;}
  function manual(action){const next=M.apply(state,action);if(next){if(host()&&window.classroomMobileShare?.nativeHost?.())void window.classroomMobileShare.takeBackNative(false);void publish(next);}}
  el('lessonModule').onclick=()=>manual({action:'open_module',section:'vocab'});
  el('lessonPresentation').onclick=()=>manual({action:'show_presentation',slide:1});
