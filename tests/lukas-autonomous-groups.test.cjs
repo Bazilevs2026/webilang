@@ -61,9 +61,23 @@ test('group student leave is separate from tutor finish and opens the full plan'
  assert.match(html,/Leave classroom/);
  assert.match(html,/scheduledGroup&&!finished/);
  assert.match(html,/action:'pauseLukasGroup'/);
- assert.match(html,/function shareGroupLessonPlan/);assert.match(html,/groupPlanShared=true;groupSignalLast=0;showSharedGroupPlan/);assert.match(js,/current.warmupDone=true;if\(scheduledGroup\)shareGroupLessonPlan\(\)/);assert.doesNotMatch(html,/Waiting for classmates · Lukas starts when another student joins or after one minute/);
+ assert.match(html,/function shareGroupLessonPlan/);assert.match(html,/groupPlanShared=true;groupSignalLast=0;showSharedGroupPlan/);assert.match(js,/current.warmupDone=true;if\(scheduledGroup\)\{shareGroupLessonPlan\(\)/);assert.doesNotMatch(html,/Waiting for classmates · Lukas starts when another student joins or after one minute/);
  assert.match(html,/groupPlanShown=true/);
  assert.match(js,/endLead\('Lesson finished\.'\);void leaveRoom\(true\)/);
  assert.match(sql,/now\(\)>=g.expires_at-interval '4 minutes'/);
  assert.match(sql,/g.host_id=p_host/);
+});
+
+test('group email batch retries only temporarily rejected recipient without creating a second room',async()=>{
+ const {ctx,calls}=setup(),res=response(),attempts=new Map();
+ ctx.process.env={SMTP_HOST:'smtp.example.invalid',SMTP_PORT:'465',SMTP_USER:'sender@example.invalid',SMTP_PASSWORD:'test-only'};
+ ctx.setTimeout=fn=>{fn();return 0;};
+ let transportConfig;
+ ctx.require=name=>{assert.equal(name,'nodemailer');return {createTransport:cfg=>{transportConfig=cfg;return {close(){},async sendMail(message){const n=(attempts.get(message.to)||0)+1;attempts.set(message.to,n);if(message.to==='b@example.com'&&n===1){const err=Error('Temporary reject');err.responseCode=451;throw err;}return {accepted:[message.to]};}};}};};
+ await ctx.scheduleLukasGroup({},res,{emails:['a@example.com','b@example.com','c@example.com'],module:'jobs',level:'A2',minutes:20,startMode:'immediate',timezone:'UTC'});
+ assert.equal(res.code,200);assert.equal(res.data.accepted,true);
+ assert.equal(transportConfig.pool,true);assert.equal(transportConfig.maxConnections,1);
+ assert.equal(calls.filter(c=>c.path==='/meetings').length,1);
+ assert.equal(attempts.get('a@example.com'),1);assert.equal(attempts.get('b@example.com'),2);assert.equal(attempts.get('c@example.com'),1);
+ assert.equal(new Set(res.data.results.map(x=>x.link)).size,3);
 });

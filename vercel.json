@@ -4,7 +4,7 @@
       "maxDuration": 30
     },
     "api/webilang-rtk.js": {
-      "maxDuration": 60,
+      "maxDuration": 120,
       "includeFiles": "node_modules/ffmpeg-static/ffmpeg"
     },
     "api/artlab-stock-practice.js": {
