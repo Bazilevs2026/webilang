@@ -52,3 +52,18 @@ test('same-browser rejoin requires matching key, guest role and bounded retries'
  assert.match(html,/scheduledGroup&&b.status==='rejoin'/);
  assert.match(html,/privateAI&&!scheduledGroup&&!e.persisted/);
 });
+
+test('group student leave is separate from tutor finish and opens the full plan',()=>{
+ const html=fs.readFileSync(require.resolve('../webilang-global/webilang-classroom.html'),'utf8');
+ const js=fs.readFileSync(require.resolve('../webilang-global/webilang-classroom-kostya.js'),'utf8');
+ const sql=fs.readFileSync(require.resolve('../supabase/lukas-group-leave-rejoin.sql'),'utf8');
+ assert.match(html,/\$\('leave'\)\.onclick=\(\)=>leaveRoom\(false\)/);
+ assert.match(html,/Leave classroom/);
+ assert.match(html,/scheduledGroup&&!finished/);
+ assert.match(html,/action:'pauseLukasGroup'/);
+ assert.match(html,/detail.textContent=p.brief/);
+ assert.match(html,/groupPlanShown=true/);
+ assert.match(js,/endLead\('Lesson finished\.'\);void leaveRoom\(true\)/);
+ assert.match(sql,/now\(\)>=g.expires_at-interval '4 minutes'/);
+ assert.match(sql,/g.host_id=p_host/);
+});
