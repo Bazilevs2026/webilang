@@ -36,3 +36,19 @@ test('both supervised and autonomous delivery remain selectable',()=>{
  assert.match(html,/<option value="supervised" selected>Supervised · teacher joins/);
  assert.match(html,/<option value="autonomous-group">Autonomous group/);
 });
+test('avatar startup failure cannot end group and uses audio fallback',()=>{
+ const js=fs.readFileSync(require.resolve('../webilang-global/webilang-classroom-kostya.js'),'utf8');
+ const start=js.slice(js.indexOf('async function privateStart'),js.indexOf('function leadMessage'));
+ assert.match(start,/avatar=groupVoiceFallback\(\)/);
+ assert.doesNotMatch(start,/setTimeout\(\(\)=>void el\('leave'\)/);
+ assert.match(start,/group room remains open/i);
+});
+test('same-browser rejoin requires matching key, guest role and bounded retries',()=>{
+ const sql=fs.readFileSync(require.resolve('../supabase/lukas-group-guest-rejoin.sql'),'utf8');
+ assert.match(sql,/m.claim_key is distinct from p_key/);
+ assert.match(sql,/g.coordinator=p_invite/);
+ assert.match(sql,/m.rejoins>=3/);
+ const html=fs.readFileSync(require.resolve('../webilang-global/webilang-classroom.html'),'utf8');
+ assert.match(html,/scheduledGroup&&b.status==='rejoin'/);
+ assert.match(html,/privateAI&&!scheduledGroup&&!e.persisted/);
+});

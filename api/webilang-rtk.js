@@ -628,7 +628,7 @@ async function accessLukasGroup(req,res,body){
  const id=body.id;if(typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return res.status(400).json({error:'Invalid group invitation.'});
  const activate=body.action==='activateLukasGroup';if(activate&&body.consent!==true)return res.status(400).json({error:'Agree to AI processing first.'});
  if(activate){const issues=lukasDirectConfigIssues();if(issues.length)return res.status(503).json({error:'Lukas is not configured in this deployment.'});}
- const key=crypto.randomUUID(),q=await lukasGuestRpc('webilang_lukas_group_access',{p_invite:id,p_activate:activate,p_consent:body.consent===true,p_key:key});
+ const key=typeof body.rejoinKey==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.rejoinKey)?body.rejoinKey:crypto.randomUUID(),q=await lukasGuestRpc('webilang_lukas_group_access',{p_invite:id,p_activate:activate,p_consent:body.consent===true,p_key:key});
  if(q.status!==200)return res.status(q.status).json({error:q.error||'Group invitations unavailable.'});
  const b=q.data;if(!b||b.status==='denied')return res.status(403).json({error:'Invalid group invitation.'});if(b.status!=='active')return res.status(200).json(b);
  try{
@@ -637,7 +637,7 @@ async function accessLukasGroup(req,res,body){
   if(b.coordinator){const attached=await lukasGuestRpc('webilang_lukas_group_attach',{p_invite:id,p_key:key,p_host:participant.id});if(attached.status!==200||attached.data!==true)throw Error('Unable to designate group runtime');}
   const proof=b.coordinator?aiProof({m:b.meeting,h:participant.id,s:b.group,e:b.expires,character:'lukas',language:b.language,level:b.level,minutes:b.minutes,format:'structured',moduleId:b.module,topic:b.topic,independent:true,guestInvite:true,group:true,member:id,claim:key}):null;
   return res.status(200).json({status:'active',group:true,coordinator:b.coordinator,authToken:participant.token,hostId:b.coordinator?participant.id:b.host,aiLesson:proof,expiresAt:b.expires*1000,topic:b.topic,size:b.size,plan:{brief:b.brief,stages:String(b.brief).split('\n').filter(x=>/^\d+–\d+ min/.test(x))},config:{teacher:'lukas',language:b.language,level:b.level,minutes:b.minutes,format:'structured',moduleId:b.module,group:true},recorded:false,recordingMode:'off',transcript:false});
- }catch(e){await lukasGuestRpc('webilang_lukas_group_release',{p_invite:id,p_key:key});return res.status(502).json({error:'Could not connect to the group classroom. Please retry.'});}
+ }catch(e){if(!b.rejoined)await lukasGuestRpc('webilang_lukas_group_release',{p_invite:id,p_key:key});return res.status(502).json({error:'Could not connect to the group classroom. Please retry.'});}
 }
 async function scheduleLukas(req,res,body){
  const teacher=await classroomTeacher(req);
