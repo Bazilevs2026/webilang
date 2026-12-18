@@ -59,7 +59,14 @@ function lesson(body){
 module.exports=async function handler(req,res){
   res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');
   const c=config();
-  if(req.method==='GET')return res.status(200).json({configured:!!c,agent:AGENT,engines:engines()});
+  if(req.method==='GET'){
+    if(req.query?.action==='preview'){
+      try{return res.status(200).json({plan:lesson(req.query)});}
+      catch(e){return res.status(400).json({error:e.message});}
+    }
+    const modules=plans.modules.filter(m=>m.language==='en').map(({id,title})=>({id,title}));
+    return res.status(200).json({configured:!!c,agent:AGENT,engines:engines(),modules});
+  }
   if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
   if(!c)return res.status(503).json({error:'LiveKit Lab is not enabled. The teacher must configure the LiveKit project and deploy the agent worker.'});
   const b=req.body||{};
