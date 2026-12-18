@@ -56,6 +56,29 @@ function lesson(body){
   if(!p||!p.brief)throw Error('Lesson plan is unavailable.');
   return {topic:p.title,level,minutes,module,objective:p.objective,brief:p.brief,stages:String(p.brief).split('\n').filter(l=>/^\d+–\d+ min/.test(l))};
 }
+function studentEmails(value){
+  if(value===undefined||value==='')return [];
+  if(typeof value!=='string'||value.length>900)throw Error('Enter 1–3 student email addresses.');
+  const emails=value.split(/[,;\s]+/).map(e=>e.trim()).filter(Boolean);
+  if(emails.length>3||new Set(emails.map(e=>e.toLowerCase())).size!==emails.length||emails.some(e=>e.length>254||!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(e)))throw Error('Enter 1–3 distinct valid student email addresses, separated by commas or new lines.');
+  return emails;
+}
+function smtpConfig(){
+  const {SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASSWORD}=process.env;
+  if(!SMTP_HOST||!SMTP_USER||!SMTP_PASSWORD||!['465','587'].includes(SMTP_PORT))return null;
+  return {host:SMTP_HOST,port:Number(SMTP_PORT),secure:SMTP_PORT==='465',requireTLS:SMTP_PORT==='587',auth:{user:SMTP_USER,pass:SMTP_PASSWORD},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:10000,tls:{minVersion:'TLSv1.2'}};
+}
+async function sendLabInvites(transport,sender,emails,invites,domain,p){
+  return await Promise.all(emails.map(async(email,i)=>{
+    const link='https://'+domain+'/webilang-global/webilang-lukas-livekit-lab.html#invite='+encodeURIComponent(invites[i]);
+    const msg={from:{name:'Lukas | Webilang AI Teacher',address:sender},to:email,subject:'Webilang group · '+p.topic.replace(/[\r\n]/g,' ') ,text:['Hi!','','Join Lukas and your classmates for a '+p.minutes+'-minute English lesson: '+p.topic,'','Join now (the room waits up to five minutes for the first student):',link,'','No Webilang account is required. Enter your display name and review AI consent. You can leave and return using this same private invitation while the lesson is active. Please do not share your link.','','Webilang'].join('\n'),disableFileAccess:true,disableUrlAccess:true};
+    for(let attempt=0;attempt<2;attempt++){
+      try{const r=await transport.sendMail(msg);return {email,accepted:(r.accepted||[]).length>0};}
+      catch(e){const code=Number(e?.responseCode);if(attempt===0&&code>=400&&code<500){await new Promise(r=>setTimeout(r,500));continue;}console.error('Lab SMTP failure:',String(e?.code||'UNKNOWN'),code||0);return {email,accepted:false};}
+    }
+    return {email,accepted:false};
+  }));
+}
 module.exports=async function handler(req,res){
   res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');
   const c=config();
@@ -74,7 +97,12 @@ module.exports=async function handler(req,res){
     if(b.action==='create'){
       if(!await teacher(req))return res.status(403).json({error:'Sign in to your verified Webilang teacher account.'});
       let p,engine;try{p=lesson(b);engine=voiceEngine(b.engine);}catch(e){return res.status(400).json({error:e.message});}
-      const count=Number(b.students);
+      let emails;try{emails=studentEmails(b.emails);}catch(e){return res.status(400).json({error:e.message});}
+      const count=emails.length||Number(b.students);
+      const smtp=emails.length?smtpConfig():null;
+      const domain=process.env.VERCEL_BRANCH_URL||'webilang-git-lukas-universal-lessons-webilang.vercel.app';
+      if(emails.length&&(!smtp||!/^[-a-z0-9]+\.vercel\.app$/i.test(domain)))return res.status(503).json({error:'Email is not configured in this deployment. Remove the email addresses to create manual links instead.'});
+      const transport=smtp?require('nodemailer').createTransport(smtp):null;
       if(!Number.isInteger(count)||count<1||count>3)return res.status(400).json({error:'Choose 1–3 test learners.'});
       const room=PREFIX+hex(),expiresAt=Date.now()+(p.minutes+5)*60000;
       const metadata={v:1,room,phase:'waiting',topic:p.topic,minutes:p.minutes,expiresAt,engine};
@@ -83,7 +111,9 @@ module.exports=async function handler(req,res){
         await rpc(c,'AgentDispatchService','CreateDispatch',{agent_name:AGENT,room,metadata:JSON.stringify({...p,...metadata})},{roomAdmin:true,room});
       }catch(e){await rpc(c,'RoomService','DeleteRoom',{room},{roomCreate:true}).catch(()=>{});throw e;}
       const make=role=>invite(c,{v:1,room,id:role+'-'+hex(),exp:expiresAt});
-      return res.status(200).json({room,plan:p,expiresAt,invites:Array.from({length:count},()=>make('learner')),supervisor:make('supervisor')});
+      const invites=Array.from({length:count},()=>make('learner'));
+      const emailResults=transport?await sendLabInvites(transport,smtp.auth.user,emails,invites,domain,p):[];
+      return res.status(200).json({room,plan:p,expiresAt,invites,supervisor:make('supervisor'),emailResults});
     }
     if(b.action==='join'||b.action==='inspect'){
       const claim=unpack(c,b.invite),name=nameOf(b.name);
@@ -102,4 +132,4 @@ module.exports=async function handler(req,res){
     return res.status(400).json({error:'Unknown action'});
   }catch(e){console.error('LiveKit lab:',e.message);return res.status(502).json({error:'LiveKit Lab service could not complete the request. Check configuration and worker logs.'});}
 };
-module.exports._test={config,jwt,invite,unpack,lesson,voiceEngine};
+module.exports._test={config,jwt,invite,unpack,lesson,voiceEngine,studentEmails,sendLabInvites};
