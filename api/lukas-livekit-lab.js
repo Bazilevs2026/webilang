@@ -100,7 +100,8 @@ module.exports=async function handler(req,res){
       let emails;try{emails=studentEmails(b.emails);}catch(e){return res.status(400).json({error:e.message});}
       const count=emails.length||Number(b.students);
       const smtp=emails.length?smtpConfig():null;
-      const domain=process.env.VERCEL_BRANCH_URL||'webilang-git-lukas-universal-lessons-webilang.vercel.app';
+      const branchDomain=process.env.VERCEL_BRANCH_URL||'webilang-git-lukas-universal-lessons-webilang.vercel.app';
+      const domain=process.env.VERCEL_GIT_COMMIT_REF==='lukas-universal-lessons'||branchDomain==='webilang-git-lukas-universal-lessons-webilang.vercel.app'?'webilang-lab.vercel.app':branchDomain;
       if(emails.length&&(!smtp||!/^[-a-z0-9]+\.vercel\.app$/i.test(domain)))return res.status(503).json({error:'Email is not configured in this deployment. Remove the email addresses to create manual links instead.'});
       const transport=smtp?require('nodemailer').createTransport(smtp):null;
       if(!Number.isInteger(count)||count<1||count>3)return res.status(400).json({error:'Choose 1–3 test learners.'});
