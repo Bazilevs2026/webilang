@@ -1,5 +1,6 @@
 {
   "functions": {
+    "api/lukas-livekit-lab.js": {"maxDuration": 90},
     "api/feedback.js": {
       "maxDuration": 30
     },
