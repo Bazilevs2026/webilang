@@ -35,7 +35,8 @@
 const $=id=>document.getElementById(id), invite=new URLSearchParams(location.hash.slice(1)).get('invite');
 const engineNames={'openai':'OpenAI Realtime','openai-mini':'OpenAI Realtime Mini','qwen-3.8':'Qwen 3.8 Omni Flash Realtime','qwen-3.5':'Qwen 3.5 Omni Flash Realtime'};
 let selectedEngine=null;
-let configured=false,teacher=false,auth,room,LK,joining=false,creating=false,meRole='',statusMeta={},mic=false,cam=false;
+let configured=false,teacher=false,auth,room,LK,joining=false,creating=false,meRole='',statusMeta={},mic=false,cam=false,micWanted=false,micProblem='';
+const micTasks=new WeakMap();
 const service=(t,error=false)=>{$('service').textContent=t;$('service').classList.toggle('error',error);};
 const phase=(t,error=false)=>{$('phase').textContent=t;$('phase').classList.toggle('error',error);};
 async function request(data,authorization){const r=await fetch('/api/lukas-livekit-lab',{method:'POST',headers:{'Content-Type':'application/json',...(authorization?{Authorization:'Bearer '+authorization}:{})},body:JSON.stringify(data)});const b=await r.json();if(!r.ok)throw Error(b.error||'Lab unavailable');return b;}
@@ -81,15 +82,59 @@ function detach(t){const old=attached.get(t);t.detach().forEach(x=>x.remove());a
 function remove(p){for(const [t,x] of attached)if(x.p.identity===p.identity)detach(t);tiles.get(p.identity)?.remove();tiles.delete(p.identity);recentSignal.delete(p.identity);}
 function syncTracks(p){for(const pub of p.trackPublications.values()){if(pub.track)attach(pub.track,p);else if(!pub.isSubscribed)pub.setSubscribed(true);}}
 function updateSound(){if(!room)return;$('sound').textContent=room.canPlaybackAudio?'Sound enabled':'Enable sound';}
+function publishedMic(next){
+  const p=next.localParticipant.getTrackPublication(LK.Track.Source.Microphone);
+  return !!(p?.track && p.trackSid && !p.isMuted && p.track.mediaStreamTrack?.readyState==='live');
+}
+function syncMic(next){
+  if(micTasks.has(next))return micTasks.get(next);
+  const wantedAtStart=micWanted;
+  const job=Promise.resolve().then(async()=>{
+    let lastError;
+    for(let attempt=0;attempt<2;attempt++){
+      if(room!==next)return;
+      if(next.state!=='connected')return;
+      try{
+        if(!micWanted){await next.localParticipant.setMicrophoneEnabled(false);micProblem='';return;}
+        if(!publishedMic(next))await next.localParticipant.setMicrophoneEnabled(true);
+        if(room!==next)return;
+        if(!micWanted){await next.localParticipant.setMicrophoneEnabled(false);micProblem='';return;}
+        if(!publishedMic(next))throw Error('Microphone publication not confirmed');
+        mic=next.localParticipant.isMicrophoneEnabled;
+        if(micProblem)service('Microphone connected.');
+        micProblem='';return;
+      }catch(e){
+        lastError=e;
+        if(room!==next)return;
+        if(!micWanted){if(publishedMic(next))service('Microphone could not be muted. Try Mute microphone again.',true);return;}
+        micProblem=String(e.message||e);
+        if(!/timed? out|timeout|connection|negotiat|not confirmed|network|signali|reconnect/i.test(micProblem))break;
+        if(attempt===0)await new Promise(resolve=>setTimeout(resolve,1250));
+      }
+    }
+    if(room===next && micWanted && !publishedMic(next)){
+      micProblem=String(lastError?.message||'Microphone publication not confirmed');
+      service('Microphone unavailable. '+micProblem,true);
+    }
+  }).finally(()=>{
+    micTasks.delete(next);
+    if(room===next){
+      mic=next.localParticipant.isMicrophoneEnabled;
+      renderMediaCheck();
+      if(wantedAtStart&&!micWanted&&mic)void syncMic(next);
+    }
+  });
+  micTasks.set(next,job);renderMediaCheck();return job;
+}
 function renderMediaCheck(){
   if(!room)return;
   const ps=[room.localParticipant,...room.remoteParticipants.values()], now=Date.now();
   for(const p of ps)if(p.audioLevel>0.015)recentSignal.set(p.identity,now);
   const recent=p=>now-(recentSignal.get(p.identity)||0)<3500;
-  const mine=room.localParticipant, pub=[...mine.audioTrackPublications.values()][0];
-  const micEnabled=!!pub&&!pub.isMuted&&!!pub.track;
-  $('micStatus').textContent=!micEnabled?'Microphone off':recent(mine)?'Microphone sending voice ✓':'Microphone on · speak to check signal';
-  $('mic').textContent=micEnabled?'Mute microphone':'Unmute microphone';
+  const mine=room.localParticipant;
+  const micEnabled=publishedMic(room);
+  $('micStatus').textContent=micEnabled?(recent(mine)?'Microphone sending voice ✓':'Microphone on · speak to check signal'):!micWanted?'Microphone off':micTasks.has(room)||room.state!=='connected'?'Restoring microphone…':micProblem?'Microphone unavailable':'Microphone connecting…';
+  $('mic').textContent=micEnabled||micWanted&&micTasks.has(room)?'Mute microphone':micWanted&&micProblem?'Retry microphone':'Unmute microphone';
   const lines=ps.map(p=>{
     const local=p===mine,a=[...p.audioTrackPublications.values()],v=[...p.videoTrackPublications.values()];
     const state=pubs=>!pubs.length?'not published':pubs.map(x=>x.isMuted?'muted':!local&&!x.isSubscribed?'waiting for subscription':x.track?'connected':'waiting for track').join(', ');
@@ -100,11 +145,11 @@ function renderMediaCheck(){
 function renderMetadata(raw){let m;try{m=JSON.parse(raw);}catch{return;}if(m.v!==1||!m.room?.startsWith('wl-lukas-lab-'))return;statusMeta=m;$('floor').hidden=m.routing==='automatic';const messages={waiting:'Lukas is waiting for learners.',connecting:'Connecting Lukas voice and video…',warmup:'Warm-up · '+(m.floor?'Lukas is listening to '+m.floor:'Waiting for a speaker'),lesson:'Lesson in progress · '+(m.floor?'Current speaker: '+m.floor:'Waiting for a speaker'),error:'Lukas could not connect. Contact the organizer.',ended:'This classroom has ended.'};phase(messages[m.phase]||'Preparing Lukas…',m.phase==='error');$('floor').disabled=!['warmup','lesson'].includes(m.phase);if(Array.isArray(m.plan)&&m.plan.length){$('plan').hidden=false;$('objective').textContent=m.objective||'';$('stages').replaceChildren(...m.plan.map(x=>{const li=document.createElement('li');li.textContent=x;return li;}));}if(m.phase==='ended')$('floor').disabled=true;}
 setInterval(()=>{renderMediaCheck();if(statusMeta.startedAt&&statusMeta.minutes){const s=Math.max(0,Math.ceil((statusMeta.startedAt+statusMeta.minutes*60000-Date.now())/1000));$('remaining').textContent='Lesson time remaining: '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}},1000);
 $('joinForm').onsubmit=async e=>{e.preventDefault();if(joining||!configured)return;joining=true;updateSetup();try{const r=await request({action:'join',invite,name:$('name').value,consent:$('consent').checked,engine:selectedEngine});LK=await import('https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/+esm');const next=new LK.Room({adaptiveStream:true,dynacast:true,videoCaptureDefaults:{resolution:{width:640,height:360,frameRate:15}}});room=next;meRole=r.role;const E=LK.RoomEvent;
-next.on(E.TrackSubscribed,(t,pub,p)=>attach(t,p)).on(E.TrackUnsubscribed,t=>detach(t)).on(E.ParticipantConnected,p=>{if(isHuman(p))tile(p);syncTracks(p);}).on(E.TrackPublished,(pub,p)=>{if(!pub.isSubscribed)pub.setSubscribed(true);}).on(E.TrackSubscriptionFailed,()=>{subscriptionIssue='A media subscription failed. Rejoin using the same link.';renderMediaCheck();}).on(E.AudioPlaybackStatusChanged,updateSound).on(E.ParticipantDisconnected,remove).on(E.LocalTrackPublished,pub=>{if(pub.track)attach(pub.track,next.localParticipant,true);}).on(E.LocalTrackUnpublished,pub=>{if(pub.track)detach(pub.track);}).on(E.RoomMetadataChanged,renderMetadata).on(E.ConnectionQualityChanged,(quality,p)=>{if(p===next.localParticipant){$('netStatus').textContent='Connection quality: '+String(quality);}}).on(E.Reconnecting,()=>{$('netStatus').textContent='Network interrupted — reconnecting…';phase('Reconnecting…');}).on(E.Reconnected,()=>{$('netStatus').textContent='Connection restored';for(const p of next.remoteParticipants.values())syncTracks(p);renderMetadata(next.metadata);updateSound();}).on(E.Disconnected,reason=>{if(room===next){room=null;$('room').hidden=true;$('lobby').hidden=false;tiles.clear();attached.clear();recentSignal.clear();subscriptionIssue='';$('gallery').replaceChildren();$('audio').replaceChildren();const why=LK.DisconnectReason?.[reason]||String(reason??'unknown');service(reason===2?'This invitation is already open on another device or tab. Use a separate student invitation.':why==='CLIENT_INITIATED'||reason===1?'You left the classroom. Rejoin using this link while it remains open.':why==='ROOM_DELETED'||reason===5?'This classroom has ended.':'Disconnected ('+why+'). Rejoin using the same invitation if the room is still open.',reason!==1);updateSetup();}});
-await next.connect(r.url,r.token,{autoSubscribe:true});$('netStatus').textContent='Connected';$('lobby').hidden=true;$('room').hidden=false;$('roomTopic').textContent=r.topic;tile(next.localParticipant,true);for(const p of next.remoteParticipants.values()){if(isHuman(p))tile(p);syncTracks(p);}renderMetadata(next.metadata);try{await next.startAudio();}catch{}updateSound();service('Connected as '+(meRole==='supervisor'?'supervisor':'student')+'. Lukas runs independently on the server.');mic=false;cam=false;$('camera').textContent='Turn camera on';try{await next.localParticipant.setMicrophoneEnabled(true);mic=next.localParticipant.isMicrophoneEnabled;renderMediaCheck();}catch(e){if(room===next){renderMediaCheck();phase('Microphone access failed. Allow microphone access in your browser and tap Unmute microphone.',true);service('Microphone could not start: '+e.message,true);}}}catch(e){try{await room?.disconnect();}catch{}room=null;service(e.message,true);}finally{joining=false;updateSetup();}};
+next.on(E.TrackSubscribed,(t,pub,p)=>attach(t,p)).on(E.TrackUnsubscribed,t=>detach(t)).on(E.ParticipantConnected,p=>{if(isHuman(p))tile(p);syncTracks(p);}).on(E.TrackPublished,(pub,p)=>{if(!pub.isSubscribed)pub.setSubscribed(true);}).on(E.TrackSubscriptionFailed,()=>{subscriptionIssue='A media subscription failed. Rejoin using the same link.';renderMediaCheck();}).on(E.AudioPlaybackStatusChanged,updateSound).on(E.ParticipantDisconnected,remove).on(E.LocalTrackPublished,pub=>{if(pub.track)attach(pub.track,next.localParticipant,true);}).on(E.LocalTrackUnpublished,pub=>{if(pub.track)detach(pub.track);}).on(E.RoomMetadataChanged,renderMetadata).on(E.ConnectionQualityChanged,(quality,p)=>{if(p===next.localParticipant){$('netStatus').textContent='Connection quality: '+String(quality);}}).on(E.Reconnecting,()=>{$('netStatus').textContent='Network interrupted — reconnecting…';phase('Reconnecting…');}).on(E.Reconnected,()=>{$('netStatus').textContent='Connection restored';for(const p of next.remoteParticipants.values())syncTracks(p);renderMetadata(next.metadata);updateSound();if(micWanted)void syncMic(next);}).on(E.Disconnected,reason=>{if(room===next){room=null;micWanted=false;micProblem='';$('room').hidden=true;$('lobby').hidden=false;tiles.clear();attached.clear();recentSignal.clear();subscriptionIssue='';$('gallery').replaceChildren();$('audio').replaceChildren();const why=LK.DisconnectReason?.[reason]||String(reason??'unknown');service(reason===2?'This invitation is already open on another device or tab. Use a separate student invitation.':why==='CLIENT_INITIATED'||reason===1?'You left the classroom. Rejoin using this link while it remains open.':why==='ROOM_DELETED'||reason===5?'This classroom has ended.':'Disconnected ('+why+'). Rejoin using the same invitation if the room is still open.',reason!==1);updateSetup();}});
+await next.connect(r.url,r.token,{autoSubscribe:true});$('netStatus').textContent='Connected';$('lobby').hidden=true;$('room').hidden=false;$('roomTopic').textContent=r.topic;tile(next.localParticipant,true);for(const p of next.remoteParticipants.values()){if(isHuman(p))tile(p);syncTracks(p);}renderMetadata(next.metadata);try{await next.startAudio();}catch{}updateSound();service('Connected as '+(meRole==='supervisor'?'supervisor':'student')+'. Lukas runs independently on the server.');mic=false;cam=false;micWanted=true;micProblem='';$('camera').textContent='Turn camera on';await syncMic(next);}catch(e){try{await room?.disconnect();}catch{}room=null;service(e.message,true);}finally{joining=false;updateSetup();}};
 $('leave').onclick=()=>room?.disconnect();
-$('mic').onclick=async()=>{try{if(!room)return;await room.localParticipant.setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled);mic=room.localParticipant.isMicrophoneEnabled;renderMediaCheck();}catch(e){phase(e.message,true);}};
+$('mic').onclick=()=>{if(!room)return;micWanted=publishedMic(room)?false:micWanted&&micProblem&&!micTasks.has(room)?true:!micWanted;void syncMic(room);renderMediaCheck();};
 $('camera').onclick=async()=>{try{if(!room)return;await room.localParticipant.setCameraEnabled(!cam);cam=!cam;$('camera').textContent=cam?'Turn camera off':'Turn camera on';}catch(e){phase(e.message,true);}};
 $('sound').onclick=async()=>{try{await room?.startAudio();updateSound();}catch(e){phase(e.message,true);}};
-$('floor').onclick=async()=>{try{if(!room)return;if(!room.localParticipant.isMicrophoneEnabled){await room.localParticipant.setMicrophoneEnabled(true);mic=room.localParticipant.isMicrophoneEnabled;renderMediaCheck();}await room.localParticipant.publishData(new TextEncoder().encode('request'),{reliable:true,topic:'wl-lab-floor'});phase('Speaking turn requested. Wait for Lukas to acknowledge you.');}catch(e){phase(e.message,true);}};
+$('floor').onclick=async()=>{try{if(!room)return;if(!publishedMic(room)){micWanted=true;await syncMic(room);if(!room||!publishedMic(room))return;}await room.localParticipant.publishData(new TextEncoder().encode('request'),{reliable:true,topic:'wl-lab-floor'});phase('Speaking turn requested. Wait for Lukas to acknowledge you.');}catch(e){phase(e.message,true);}};
 </script></body></html>
