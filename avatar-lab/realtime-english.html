@@ -116,7 +116,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 const host=document.querySelector('#scene'),status=document.querySelector('#status');let active=false, audio=null, utterance=null, mouthTarget=0,blinking=0,stopAt=0; let currentVrm=null, modelLoading=false; const defaultCamera={position:new THREE.Vector3(0,1.22,5.7),target:new THREE.Vector3(0,.95,0)};
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(34,1,.1,100);camera.position.set(0,1.22,5.7);camera.lookAt(0,.95,0);
-const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});renderer.setPixelRatio(document.body.classList.contains('kostya-teacher')?1:Math.min(devicePixelRatio,2));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.03;host.appendChild(renderer.domElement);
+let renderer=null;try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});renderer.setPixelRatio(document.body.classList.contains('kostya-teacher')?1:Math.min(devicePixelRatio,2));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.03;host.appendChild(renderer.domElement);}catch(error){renderer=null;host.dataset.webglUnavailable='true';console.warn('3D rendering unavailable; voice and live video remain available.',error);host.textContent='Avatar video unavailable · voice remains available';}
 scene.add(new THREE.HemisphereLight(0xffffff,0xc6cfb6,2.5));const sun=new THREE.DirectionalLight(0xffffff,2.4);sun.position.set(-3,5,5);scene.add(sun);
 const skin=new THREE.MeshStandardMaterial({color:0xf3be9e,roughness:.85}),hair=new THREE.MeshStandardMaterial({color:0x604337,roughness:.9}),shirt=new THREE.MeshStandardMaterial({color:0x668268,roughness:.84}),white=new THREE.MeshStandardMaterial({color:0xffffff}),iris=new THREE.MeshStandardMaterial({color:0x395e55}),lips=new THREE.MeshStandardMaterial({color:0x9d5351});
 const character=new THREE.Group();scene.add(character);
@@ -246,7 +246,7 @@ let wlKostyaPerformanceSet=false,wlLastFrameAt=0;
 
 function resize(){
  const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);
- renderer.setSize(w,h,false);camera.aspect=w/h;
+ renderer?.setSize(w,h,false);camera.aspect=w/h;
  camera.updateProjectionMatrix();
  if(currentVrm&&modelMode.value!=='prototype')framePortrait(currentVrm);
 }
@@ -262,6 +262,7 @@ window.addEventListener('message',event=>{
   artlabExternalAt=Date.now();
 });
 function frame(){
+ if(!renderer)return;
  requestAnimationFrame(frame);
  const isKostya=document.body.classList.contains('kostya-teacher');
  if(isKostya&&!wlKostyaPerformanceSet){renderer.setPixelRatio(1);wlKostyaPerformanceSet=true;resize();}
@@ -606,7 +607,8 @@ let wlQwenSender=null,wlQwenVoice='',wlQwenConfigured=false,wlQwenReady=false;
 // Studio only: remote assistant audio, never rtcStream (the student's mic).
 let wlStudio=null,wlStudioRemote=null,wlStudioStartup=null;
 function wlAttachStudioRemote(){const input=wlStudioRemote;if(wlStudio&&input&&input.generation===rtcGeneration)void wlStudio.attachRemote(input).catch(()=>{});}
-function wlStudioEvent(m){if(wlStudio)wlStudio.observeEvent(m);if(teacherMode&&m?.type==='input_audio_buffer.speech_started'){wlPageObserver?.refresh();wlSendTeacherContext();}}
+let wlTurnInProgress=false;
+function wlStudioEvent(m){if(wlStudio)wlStudio.observeEvent(m);if(!teacherMode)return;if(m?.type==='input_audio_buffer.speech_started'||m?.type==='response.created')wlTurnInProgress=true;if(m?.type==='response.done'||m?.type==='response.cancelled'){wlTurnInProgress=false;wlSendTeacherContext();}}
 let wlSearchConfirmed=false,wlSearchLastResponse='',wlSearchRetry=false,wlSearchInitialSession=null;
 function wlCurrentKnowledgeInstructions(){
  const today=new Date().toISOString().slice(0,10);
@@ -772,7 +774,7 @@ function wlQwenHandleEvent(m,channel){
   wlCoreKostyaInstructions=interviewScenario==='kostya_teacher'?instructions+wlCurrentKnowledgeInstructions():'';
   wlIdentityApplied=!!(wlCoreKostyaInstructions&&wlCharacterProfile);
   const configuredInstructions=wlCoreKostyaInstructions?wlCoreKostyaInstructions+' '+wlKostyaIdentityInstructions():teacherMode?instructions+wlCurrentKnowledgeInstructions():instructions;
-  const initialSession={instructions:configuredInstructions,audio:{output:{voice:wlQwenVoice}},...wlSearchSettings(),...((genderInterview||teacherMode)?{turn_detection:{type:'semantic_vad_ec'}}:{})};if(teacherMode)wlSearchInitialSession=initialSession;channel.send(JSON.stringify({type:'session.update',session:initialSession}));
+  const initialSession={instructions:configuredInstructions,audio:{output:{voice:wlQwenVoice}},...wlSearchSettings(),...(genderInterview?{turn_detection:{type:'semantic_vad_ec'}}:{})};if(teacherMode)wlSearchInitialSession=initialSession;channel.send(JSON.stringify({type:'session.update',session:initialSession}));
   if(teacherMode)wlSearchStatus('Live knowledge · requesting web search…',true);rtMessage('Qwen: confirming avatar voice…');return true;
  }
  if(m.type==='session.updated'&&!wlQwenReady){
@@ -788,7 +790,7 @@ function wlQwenHandleEvent(m,channel){
      void wlSendStudentMemory();
      if(interviewScenario==='kostya_teacher')void wlSendKostyaCharacter();
    }
-  if(wlStudioStartup){rtMessage('Qwen ready · preparing selected avatar…');void wlStudioStartup.then(finishVoiceStart);}else finishVoiceStart();return true;
+  if(wlStudioStartup){rtMessage('Qwen ready · preparing selected avatar…');let timer;const startup=wlStudioStartup;void Promise.race([startup,new Promise(resolve=>{timer=setTimeout(()=>{if(readyGeneration===rtcGeneration)wlStudio?.stopRealistic();resolve(false);},10000);})]).finally(()=>clearTimeout(timer)).then(finishVoiceStart);}else finishVoiceStart();return true;
  }
  return false;
 }
@@ -835,7 +837,7 @@ function rtCleanup(){
   active=false;
   if(rtcRAF)cancelAnimationFrame(rtcRAF);rtcRAF=0;
   if(rtcStream)rtcStream.getTracks().forEach(t=>t.stop());rtcStream=null;
-  if(rtcChannel)try{rtcChannel.close()}catch(e){}rtcChannel=null;wlQwenSender=null;wlQwenVoice='';wlQwenConfigured=false;wlQwenReady=false;wlCoreKostyaInstructions='';wlIdentityApplied=false;wlSearchConfirmed=false;wlSearchLastResponse='';wlSearchRetry=false;wlSearchInitialSession=null;if(teacherMode)wlSearchStatus('Live knowledge · connect to Kostya',true);
+  if(rtcChannel)try{rtcChannel.close()}catch(e){}rtcChannel=null;wlQwenSender=null;wlQwenVoice='';wlQwenConfigured=false;wlQwenReady=false;wlTurnInProgress=false;wlCoreKostyaInstructions='';wlIdentityApplied=false;wlSearchConfirmed=false;wlSearchLastResponse='';wlSearchRetry=false;wlSearchInitialSession=null;if(teacherMode)wlSearchStatus('Live knowledge · connect to Kostya',true);
   if(rtcPeer)try{rtcPeer.close()}catch(e){}rtcPeer=null;
   if(rtcAudioCtx)rtcAudioCtx.close().catch(()=>{});rtcAudioCtx=null;rtcAnalyser=null;
   rtAudio.pause();rtAudio.srcObject=null;rtRemoteStream=null;
@@ -959,12 +961,12 @@ if(interviewMode||russianInterview||genderInterview){
 // Initialize avatar only after all Realtime state has been declared.
 setAvatarCopy();
 changeAvatar();
-if(teacherMode)wlPageObserver=observeLessonPage(view=>{wlPageView=view;});
+if(teacherMode)wlPageObserver=observeLessonPage(view=>{wlPageView=view;if(wlQwenReady&&!wlTurnInProgress)wlSendTeacherContext();});
 // Standalone studio remains unchanged. Embedded Ask Kostya defaults to classic and exposes the optional pilot only to administrators.
 if(teacherMode&&(interviewParams.get('studio')==='1'||window.parent!==window)){
  const compact=interviewParams.get('studio')!=='1';
  if(!compact)document.body.classList.add('kostya-studio');else rtStart.disabled=true;
- (async()=>{const studio=import('./kostya-studio-view.js?v=15');studio.catch(()=>{});let adminModule=null;if(compact){const m=await import('./live-anam-session.js?v=6');if(!await m.isAnamAdmin())return;adminModule=m;void m.preloadAnamSDK().catch(()=>{});}
+ (async()=>{const studio=import('./kostya-studio-view.js?v=16');studio.catch(()=>{});let adminModule=null;if(compact){const m=await import('./live-anam-session.js?v=6');if(!await m.isAnamAdmin())return;adminModule=m;void m.preloadAnamSDK().catch(()=>{});}
  const {installKostyaStudio}=await studio;
  if(compact&&rtcBusy)return;
  if(compact)document.body.classList.add('ask-kostya-realistic');rtEnableSound.textContent=interviewScenario==='russian_kostya_teacher'?'Включить звук':'Enable sound';wlUpdateSoundRecovery('disconnected');
