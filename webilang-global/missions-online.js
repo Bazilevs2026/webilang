@@ -99,7 +99,23 @@ ${!identityLoaded?'<div class="wl-online-note">Checking Webilang sign-in…</div
 function authenticatedLearning(){return `<section id="wl-real-learning" class="wl-online-section"><div class="eyebrow">YOUR REAL WEBILANG RECORD</div><h1 class="h1">My Learning</h1><p class="sub">Your goals, feedback, Student Memory, learning priorities and assigned lessons live in the Student Dashboard.</p><p><a class="wl-action" href="/webilang-global/">Open My Learning →</a></p>${!user?signedInPrompt():`<div class="wl-real-grid">${(assignments.length?assignments:[]).map(x=>{const m=window.WebilangLessonCatalog.find(lesson=>lesson.id===x.lesson_id);return m?`<article class="wl-real-card"><h3>${esc(m.name)}</h3><span class="wl-chip">${esc(x.status||'assigned')}</span><p>${esc(m.description)}</p><div class="wl-real-actions"><a class="wl-action" href="${esc(m.href)}" target="_blank" rel="noopener">Open lesson ↗</a>${modules[x.lesson_id]?`<button class="wl-action soft" data-wl-action="go-teams" data-wl-module="${esc(x.lesson_id)}">Invite a partner</button>`:''}</div></article>`:''}).join('')||'<div class="wl-online-note">No lessons assigned yet. Your teacher can assign any published module in Admin.</div>'}</div>`}<div class="wl-online-note warn">The original Missions prototype showed sample progress numbers and sample Word/Grammar Stock items. Those numbers are intentionally hidden here to avoid confusing demonstration data with your real records.</div></section>`}
 function currentPage(){const title=$('headerTitle')?.textContent?.trim();return ({'Webilang':'home','Explore missions':'missions','Modules':'modules','Meet & Speak':document.getElementById('meetFrame')?'meet':'teams','My Learning':'learning','My Creations':'creations','Teacher Studio':'teacher','Mission experience':'mission'})[title]||'home'}
 function syncDashboardRole(isTeacher){window.wlDashboardTeacher=!!isTeacher;document.querySelectorAll('[data-teacher-only]').forEach(el=>{el.hidden=!isTeacher});const account=$('wl-account');if(account)account.textContent=user?(isTeacher?'Teacher account':'My account'):'Sign in';if(currentPage()==='teacher'&&!isTeacher)window.navigate('home');}
+async function renderRecentTeacherPlans(node){
+ if(!node||node.dataset.loaded||!window.wlDashboardTeacher||!user)return;
+ node.dataset.loaded='1';const owner=user.id;
+ try{
+  const {data,error}=await db.from('webilang_teacher_lesson_plans').select('id,title,level,minutes,created_at').order('created_at',{ascending:false}).order('id',{ascending:false}).limit(10);
+  if(!node.isConnected||!window.wlDashboardTeacher||user?.id!==owner)return;
+  if(error)throw error;
+  node.replaceChildren();
+  if(!data.length){node.textContent='No saved lesson plans yet.';return;}
+  for(const plan of data){
+   const row=document.createElement('a');row.href='/webilang-global/webilang-lesson-plans.html?plan='+encodeURIComponent(plan.id);row.style.cssText='display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #e4ebe9;flex-wrap:wrap;color:#1c746b';
+   const title=document.createElement('strong');title.textContent=plan.title;const meta=document.createElement('span');meta.textContent=plan.level+' · '+plan.minutes+' min';meta.style.color='#48606a';row.append(title,meta);node.append(row);
+  }
+ }catch(err){if(node.isConnected)node.textContent='Could not load plans. Open the full collection to retry.';}
+}
 function enhancePage(){const root=$('content');if(!root)return;const p=currentPage();
+ if(p==='teacher')renderRecentTeacherPlans($('recent-teacher-plans'));
  if(p==='home')root.querySelectorAll('[data-teacher-only]').forEach(el=>{el.hidden=!window.wlDashboardTeacher});
  if(p==='missions'&&!root.querySelector('#wl-real-modules')){root.insertAdjacentHTML('afterbegin',realModulesHTML())}
  if(p==='teams'&&!root.querySelector('#wl-live-hub')){root.innerHTML=partnersShell();}

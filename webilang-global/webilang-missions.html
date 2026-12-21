@@ -44,7 +44,7 @@
 <button class="nav-item" data-page="teams"><span class="glyph">◉</span>Meet &amp; Speak</button>
 <a class="nav-item" href="/webilang-global/"><span class="glyph">◫</span>My Learning</a></nav>
 <nav class="side-group" data-teacher-only hidden aria-label="Teacher tools"><div class="side-label">Teacher tools</div>
-<button class="nav-item" data-page="teacher"><span class="glyph">▤</span>Teacher Studio</button>
+<button class="nav-item" data-page="teacher"><span class="glyph">▤</span>Teacher Studio</button><a class="nav-item" href="/webilang-global/webilang-lesson-plans.html"><span class="glyph">▤</span>Lesson Plans</a>
 <a class="nav-item" href="/webilang-global/webilang-classroom.html"><span class="glyph">▣</span>Webilang Classroom</a>
 <a class="nav-item" href="/avatar-lab/pedagogical-studio.html"><span class="glyph">✦</span>Pedagogical Studio</a></nav></aside>
 <main class="main"><header class="topbar"><div class="flex gap8"><button class="home-shortcut" data-page="home" aria-label="Home">⌂</button><span class="crumb" id="headerTitle">Webilang</span></div><div class="top-actions"><label class="tiny-muted" for="targetLang">Study</label><select id="targetLang" class="select-control" onchange="setLanguage(this.value)" aria-label="Target language"><option value="en">English</option><option value="ru">Русский</option></select><label class="tiny-muted" for="level">Level</label><select id="level" class="select-control" onchange="setLevel(this.value)" aria-label="Language level"><option>A2</option><option>B1</option></select><a class="account-link" id="wl-account" href="/webilang-global/">Sign in</a></div></header><div class="content" id="content"></div></main>
@@ -130,7 +130,7 @@ function renderLearning(){return `${state.target==='ru'?russianRubric():''}${com
 function renderCreations(){let cards=[{emoji:'🎨',name:'Our Strange City',kind:'Art Lab · Team',desc:'A collaborative painting and its audio presentation.'},{emoji:'🗺️',name:'My Hometown Audio Guide',kind:'Culture Exchange',desc:'A bilingual walking tour made with classmates.'},{emoji:'🏙️',name:'City 2050',kind:'Future Lab',desc:'A team plan for a more sustainable city.'},{emoji:'📜',name:'The Pompeii Case File',kind:'Time Travel',desc:'Interview notes and a theory about the missing necklace.'}];return `${commonHead('A PORTFOLIO OF REAL ACHIEVEMENTS','My Creations','Keep what you and your teammates make: paintings, city plans, historical case files, audio guides and business ideas.')}
 <div class="three" style="margin-top:23px">${cards.map(c=>`<div class="card pad"><div style="font-size:52px;background:#f1f7f3;border-radius:16px;text-align:center;padding:22px">${c.emoji}</div><h3 style="margin:14px 0 5px">${c.name}</h3><span class="tag ghost">${c.kind}</span><p class="sub">${c.desc}</p><button class="btn outline tiny" onclick="notify('Portfolio preview — publication and sharing are not connected yet.')">View preview →</button></div>`).join('')}</div>
 <div class="info-banner" style="margin-top:20px">Example works only. The future gallery should preserve author credits, consent to publish and the distinction between individual and shared team contributions.</div>`}
-function renderTeacher(){if(!window.wlDashboardTeacher)return '<h1 class="h1">Teacher Studio</h1><p class="sub">Sign in with an authorized Webilang teacher account.</p><a class="btn" href="/webilang-global/">Sign in</a>';return `<h1 class="h1">Teacher Studio</h1><p class="sub">Manage teaching and learning from one place.</p>
+function renderTeacher(){if(!window.wlDashboardTeacher)return '<h1 class="h1">Teacher Studio</h1><p class="sub">Sign in with an authorized Webilang teacher account.</p><a class="btn" href="/webilang-global/">Sign in</a>';return `<h1 class="h1">Teacher Studio</h1><p class="sub">Manage teaching and learning from one place.</p><section style="background:white;border:1px solid var(--line);border-radius:16px;padding:20px;margin:18px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="margin:0;font-size:21px">Recent lesson plans</h2><a class="btn" href="/webilang-global/webilang-lesson-plans.html">View all lesson plans →</a></div><div id="recent-teacher-plans" aria-live="polite" style="margin-top:12px">Loading lesson plans…</div></section>
 <h2 class="dashboard-section-title">Students &amp; progress</h2><div class="dashboard-grid">
 ${dashboardCard('▤','Student records','Registered learners and their learning goals.','/webilang-global/admin/',true)}
 ${dashboardCard('◎','Placement results','Review learners’ placement test results.','/webilang-global/admin/placement.html',true)}
@@ -178,6 +178,6 @@ function voiceLounge(){launchMeet('chat')}
 document.querySelectorAll("[data-page]").forEach(el=>el.addEventListener("click",()=>navigate(el.dataset.page)));
 render();
 </script>
-<script type="module" src="/webilang-global/missions-online.js?v=dashboard-2"></script>
+<script type="module" src="/webilang-global/missions-online.js?v=lesson-plans-1"></script>
 </body>
 </html>
