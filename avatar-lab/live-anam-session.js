@@ -4,10 +4,10 @@ import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
 import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from '/student-memory/config.js';
 let auth;
 function getAuth(){return auth||(auth=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY));}
-export async function getAnamPilotToken(signal){
+export async function getAnamPilotToken(signal,{compact=false}={}){
  const {data}=await getAuth().auth.getSession();
  if(!data.session?.access_token)throw Error('Sign in to your Webilang administrator account.');
- const r=await fetch('/api/managed-avatar-session',{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token},signal,cache:'no-store'});
+ const r=await fetch('/api/managed-avatar-session'+(compact?'?purpose=ask-kostya':''),{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token},signal,cache:'no-store'});
  const d=await r.json();if(!r.ok||!d.sessionToken)throw Error(d.error||'Anam session unavailable.');
  return d.sessionToken;
 }

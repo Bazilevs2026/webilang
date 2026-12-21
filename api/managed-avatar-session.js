@@ -26,9 +26,10 @@ export default async function handler(req,res){
    if(typeof imageUrl!=='string'||!imageUrl.startsWith('https://'))return res.status(404).json({error:'Avatar portrait unavailable.'});
    return res.status(200).json({imageUrl});
   }
-  const r=await fetch('https://api.anam.ai/v1/auth/session-token',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({clientLabel:'Webilang private avatar benchmark',maxSessions:1,expiresInSeconds:120,personaConfig:{avatarId,avatarModel:'cara-4.1-express',enableAudioPassthrough:true,maxSessionLengthSeconds:90},sessionOptions:{dataRetention:{recording:false,transcripts:false},showAIAvatarDisclosure:true}}),signal:AbortSignal.timeout(12000)});
+  const maxSeconds=req.query?.purpose==='ask-kostya'?180:90;
+  const r=await fetch('https://api.anam.ai/v1/auth/session-token',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({clientLabel:'Webilang private avatar benchmark',maxSessions:1,expiresInSeconds:120,personaConfig:{avatarId,avatarModel:'cara-4.1-express',enableAudioPassthrough:true,maxSessionLengthSeconds:maxSeconds},sessionOptions:{dataRetention:{recording:false,transcripts:false},showAIAvatarDisclosure:true}}),signal:AbortSignal.timeout(12000)});
   if(!r.ok)return res.status(502).json({error:'Anam declined the session (HTTP '+r.status+'). Check avatar ID, API permissions and free quota.'});
   const d=await r.json();if(typeof d.sessionToken!=='string'||!d.sessionToken)return res.status(502).json({error:'Anam returned no session token.'});
-  return res.status(200).json({sessionToken:d.sessionToken,maxSeconds:90});
+  return res.status(200).json({sessionToken:d.sessionToken,maxSeconds});
  }catch{return res.status(503).json({error:'Avatar session service unavailable. No automatic retry.'});}
 }
