@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Student profiles · Webilang</title>
+<style>
+:root{font:16px/1.5 system-ui,-apple-system,sans-serif;color:#193b30;background:#f4f7f3}*{box-sizing:border-box}body{margin:0}main{max-width:760px;margin:auto;padding:28px 20px 54px}a{color:#35654d}header{margin-bottom:22px}h1{font-size:clamp(27px,5vw,36px);letter-spacing:-.035em;margin:16px 0 4px}p{margin:6px 0 14px;color:#586d60}.card{background:white;border:1px solid #dce5dc;border-radius:18px;padding:24px;box-shadow:0 5px 20px #284b3410}label{font-weight:650;display:block;margin:16px 0 6px}label:first-child{margin-top:0}select,textarea,input[type=url]{display:block;width:100%;font:inherit;color:inherit;border:1px solid #bccbc0;border-radius:9px;background:white;padding:12px}textarea{resize:vertical;min-height:78px}#guidance{min-height:150px}button,.btn{font:inherit;cursor:pointer;font-weight:700;border:0;border-radius:10px;padding:12px 18px;background:#356349;color:white}button:disabled{opacity:.5;cursor:default}a:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #78a98d;outline-offset:3px}fieldset{border:0;padding:0;margin:0;min-width:0}fieldset:disabled{opacity:.6}.upload{font-size:14px;margin-top:8px;display:inline-block;color:#35654d;cursor:pointer;text-decoration:underline}.upload input{position:absolute;width:1px;height:1px;opacity:0}.upload:focus-within{outline:2px solid #35654d}.split{display:flex;align-items:center;justify-content:space-between;gap:8px}.hint{font-size:13px;color:#657a6b;font-weight:400}.consent{display:flex;align-items:flex-start;gap:10px;font-size:14px;font-weight:500;margin:20px 0}.consent input{width:18px;height:18px;flex:none;margin-top:3px}details{border-top:1px solid #e3e9e3;margin-top:20px;padding-top:14px}summary{cursor:pointer;font-weight:650}.danger{background:transparent;color:#a73935;padding:10px 0;margin-top:8px;text-align:left}.status{min-height:24px;font-size:14px;color:#356349;margin-top:12px}.error{color:#ab3434}[hidden]{display:none!important}@media(max-width:520px){main{padding:18px 12px}.card{padding:18px}#save{width:100%}}
+</style></head><body><main><header><a href="/webilang-global/webilang-missions.html">← Webilang Global</a><h1>Student profiles for AI</h1><p>Help Lukas and Kostya get to know each student.</p></header>
+<section class="card" id="access" role="status">Checking your account…</section>
+<section class="card" id="editor" hidden>
+<label for="student">Student</label><select id="student" disabled><option value="">Select a registered student…</option></select>
+<p id="list-note" class="hint"></p>
+<form id="form"><fieldset id="fields" disabled>
+<label for="guidance">About the student</label><textarea id="guidance" maxlength="2000" placeholder="Background, work or studies, English level, learning goals, difficulties and teaching preferences…"></textarea>
+<div class="split"><label class="upload">Upload notes (.txt)<input id="file" type="file" accept=".txt,text/plain"></label><span id="count" class="hint">0 / 2,000</span></div>
+<label for="interests">Interests <span class="hint">(required)</span></label><textarea id="interests" required maxlength="1000" placeholder="Travel, music, sport…"></textarea>
+<details id="extra"><summary>Additional information (optional)</summary><label for="topics">Conversation topics</label><textarea id="topics" maxlength="1500" placeholder="One topic per line"></textarea><label for="source">Source of information</label><select id="source"><option>Student self-report</option><option>Instagram (permission granted)</option><option>LinkedIn (permission granted)</option><option>Other authorized source</option></select><label for="url">Source link</label><input id="url" type="url" maxlength="500" placeholder="https://…"></details>
+<label class="consent"><input type="checkbox" id="consent" required><span>The student has explicitly approved this information for AI lessons. I have checked it for accuracy; it contains no private or sensitive notes.</span></label>
+<button id="save" type="submit">Save student profile</button>
+</fieldset></form><p id="status" class="status" role="status" aria-live="polite">Choose a student to begin.</p>
+<button id="delete" class="danger" type="button" hidden>Delete saved profile</button>
+</section></main>
+<script type="module">
+import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
+import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from '/student-memory/config.js';
+const db=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+async function applyAuthDisplayNames(client, learners) {
+  try {
+    const { data, error } = await client.rpc('webilang_admin_auth_display_names');
+    if (error) throw error;
+    const namesById = new Map((Array.isArray(data) ? data : [])
+      .filter(row => row.user_id && typeof row.display_name === 'string' && row.display_name.trim())
+      .map(row => [row.user_id, row.display_name.trim()]));
+    for (const learner of learners) {
+      const name = namesById.get(learner.user_id);
+      if (name) learner.display_name = name;
+    }
+  } catch (error) {
+    console.warn('Authentication display names unavailable: retaining current student labels.', error);
+  }
+}
+
+
+const el=id=>document.getElementById(id);
+const msg=(text,error=false)=>{el('status').textContent=text;el('status').classList.toggle('error',error)};
+const count=()=>el('count').textContent=el('guidance').value.length.toLocaleString()+' / 2,000';
+let generation=0,persisted=false,dirty=false,busy=false,selected='';
+function setBusy(value){busy=value;el('student').disabled=value;el('fields').disabled=value||!selected;el('delete').disabled=value}
+function reset(){for(const k of ['guidance','interests','topics','url','file'])el(k).value='';el('source').selectedIndex=0;el('consent').checked=false;el('extra').open=false;el('delete').hidden=true;persisted=false;dirty=false;count()}
+async function load(id){const seq=++generation;selected=id;reset();setBusy(true);
+ if(!id){setBusy(false);msg('Choose a student to begin.');return}
+ msg('Loading profile…');
+ try{const {data,error}=await db.rpc('webilang_admin_get_personal_profile',{p_student_id:id});if(seq!==generation)return;if(error)throw error;
+ if(data){el('guidance').value=data.teacher_guidance||'';el('interests').value=(data.interests||[]).join(', ');el('topics').value=(data.topics||[]).join('\n');el('url').value=data.source_url||'';el('source').value=data.source_type||'Student self-report';if(el('source').selectedIndex<0)el('source').selectedIndex=0;persisted=true;el('delete').hidden=false;msg('Saved profile loaded.')}
+ else msg('No saved profile yet. Add the approved information.');count();setBusy(false);
+ }catch(e){if(seq!==generation)return;msg('Could not load the profile: '+e.message,true);el('student').disabled=false;el('fields').disabled=true;busy=false;selected='';el('student').value=''}}
+el('student').addEventListener('change',()=>{const id=el('student').value;if(dirty&&!confirm('Discard unsaved changes?')){el('student').value=selected;return}load(id)});
+el('form').addEventListener('input',()=>{dirty=true;count()});
+el('file').addEventListener('change',async()=>{const f=el('file').files?.[0],id=selected;try{if(!f)return;if(f.size>16000||!/\.txt$/i.test(f.name))throw Error('Choose a short .txt file.');const t=(await f.text()).trim();if(id!==selected||busy)return;if(!t||t.length>2000)throw Error('Notes must be 1–2,000 characters.');if(el('guidance').value.trim()&&!confirm('Replace the current background notes?'))return;el('guidance').value=t;el('consent').checked=false;dirty=true;count();msg('Notes imported. Review before saving.')}catch(e){msg(e.message,true)}finally{el('file').value=''}});
+el('form').addEventListener('submit',async e=>{e.preventDefault();if(busy||!selected||!el('consent').checked)return;const id=selected,interests=el('interests').value.split(/[,\n;]/).map(v=>v.trim()).filter(Boolean),topics=el('topics').value.split(/\n|;/).map(v=>v.trim()).filter(Boolean),url=el('url').value.trim();if(!interests.length){msg('Enter at least one approved interest.',true);return}if(url&&!/^https:\/\//i.test(url)){msg('Source link must start with https://.',true);return}
+setBusy(true);try{const {error}=await db.rpc('webilang_admin_save_personal_profile',{p_student_id:id,p_source_type:el('source').value,p_source_url:url||null,p_interests:interests,p_topics:topics,p_teacher_guidance:el('guidance').value.trim(),p_consent_confirmed:true});if(error)throw error;dirty=false;persisted=true;el('consent').checked=false;el('delete').hidden=false;msg('Saved! Lukas and Kostya can use this profile in future lessons.')}catch(e){msg('Save failed: '+e.message,true)}finally{setBusy(false)}});
+el('delete').addEventListener('click',async()=>{if(busy||!selected||!persisted||!confirm('Delete this student’s saved AI profile?'))return;setBusy(true);try{const {error}=await db.rpc('webilang_admin_delete_personal_profile',{p_student_id:selected});if(error)throw error;reset();msg('Profile deleted.')}catch(e){msg('Delete failed: '+e.message,true)}finally{setBusy(false)}});
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+function accessMessage(text,link=false){el('access').textContent=text;if(link){const a=document.createElement('a');a.href='/webilang-global/';a.textContent=' Sign in to Webilang';el('access').append(a)}}
+async function init(){try{const {data:{user},error}=await db.auth.getUser();if(error||!user){accessMessage('Sign in with your authorized Webilang account.',true);return}const {data:permission,error:pError}=await db.from('webilang_admins').select('user_id').eq('user_id',user.id).maybeSingle();if(pError||!permission){accessMessage('Your account is not authorized to manage student profiles.');return}
+const {data,error:listError}=await db.rpc('webilang_admin_list_students');if(listError)throw listError;const rows=Array.isArray(data)?data:[];await applyAuthDisplayNames(db,rows);rows.sort((a,b)=>String(a.display_name||a.email||'').localeCompare(String(b.display_name||b.email||'')));for(const row of rows)el('student').add(new Option((row.display_name||row.email||'Student')+' — '+(row.email||''),row.user_id));el('access').hidden=true;el('editor').hidden=false;el('student').disabled=false;el('list-note').textContent=rows.length?'':'No registered student accounts found.';
+}catch(e){accessMessage('Could not open student profiles: '+e.message)}}
+init();
+</script></body></html>
