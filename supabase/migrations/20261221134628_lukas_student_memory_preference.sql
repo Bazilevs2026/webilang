@@ -1,0 +1,2 @@
+alter table public.student_profiles add column if not exists lukas_memory_enabled boolean not null default false;
+comment on column public.student_profiles.lukas_memory_enabled is 'Learner-controlled preference for conversation memory in self-booked Lukas lessons. False until explicitly chosen. Each new lesson offers the choice again.';
