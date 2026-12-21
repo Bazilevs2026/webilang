@@ -44,7 +44,7 @@
 <button class="nav-item" data-page="teams"><span class="glyph">◉</span>Meet &amp; Speak</button>
 <a class="nav-item" href="/webilang-global/"><span class="glyph">◫</span>My Learning</a></nav>
 <nav class="side-group" data-teacher-only hidden aria-label="Teacher tools"><div class="side-label">Teacher tools</div>
-<button class="nav-item" data-page="teacher"><span class="glyph">▤</span>Teacher Studio</button><a class="nav-item" href="/webilang-global/webilang-lesson-plans.html"><span class="glyph">▤</span>Lesson Plans</a>
+<button class="nav-item" data-page="teacher"><span class="glyph">▤</span>Teacher Studio</button><a class="nav-item" href="/webilang-global/webilang-lesson-plans.html"><span class="glyph">▤</span>Lesson Plans</a><a class="nav-item" href="/webilang-global/webilang-lesson-archive.html"><span class="glyph">▶</span>Recorded Lessons</a>
 <a class="nav-item" href="/webilang-global/webilang-classroom.html"><span class="glyph">▣</span>Webilang Classroom</a>
 <a class="nav-item" href="/avatar-lab/pedagogical-studio.html"><span class="glyph">✦</span>Pedagogical Studio</a></nav></aside>
 <main class="main"><header class="topbar"><div class="flex gap8"><button class="home-shortcut" data-page="home" aria-label="Home">⌂</button><span class="crumb" id="headerTitle">Webilang</span></div><div class="top-actions"><label class="tiny-muted" for="targetLang">Study</label><select id="targetLang" class="select-control" onchange="setLanguage(this.value)" aria-label="Target language"><option value="en">English</option><option value="ru">Русский</option></select><label class="tiny-muted" for="level">Level</label><select id="level" class="select-control" onchange="setLevel(this.value)" aria-label="Language level"><option>A2</option><option>B1</option></select><a class="account-link" id="wl-account" href="/webilang-global/">Sign in</a></div></header><div class="content" id="content"></div></main>
@@ -136,7 +136,7 @@ ${dashboardCard('▤','Student records','Registered learners and their learning 
 ${dashboardCard('◎','Placement results','Review learners’ placement test results.','/webilang-global/admin/placement.html',true)}
 ${dashboardCard('▦','Assign lessons','Assign published modules to registered learners.','/webilang-global/admin/#lesson-assignments',true)}
 ${dashboardCard('◫','Student profiles for AI','Manage approved interests, topics and personalization guidance.','/webilang-global/admin/student-profiles.html',true)}
-${dashboardCard('✎','Lesson history','Review saved lessons and feedback.','/webilang-global/webilang-lesson-archive.html',true)}
+${dashboardCard('▶','Recorded Lessons','Watch recordings, read transcripts and review student feedback.','/webilang-global/webilang-lesson-archive.html',true)}
 </div><h2 class="dashboard-section-title">Lesson management</h2><div class="dashboard-grid">
 ${dashboardCard('◷','AI lesson bookings & planning','Review booking requests and prepare AI lessons.','/webilang-global/webilang-ai-lesson-studio.html',true)}
 ${dashboardCard('▣','Webilang Classroom','Create a lesson with an AI or human teacher.','/webilang-global/webilang-classroom.html',true)}
