@@ -105,6 +105,7 @@ body.ask-kostya-realistic #rtEnableSound{font-size:12px!important;padding:7px 10
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.5.5/lib/three-vrm.module.min.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
+import {observeLessonPage,lessonInfo} from './lesson-page-context.js?v=1';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 const host=document.querySelector('#scene'),status=document.querySelector('#status');let active=false, audio=null, utterance=null, mouthTarget=0,blinking=0,stopAt=0; let currentVrm=null, modelLoading=false; const defaultCamera={position:new THREE.Vector3(0,1.22,5.7),target:new THREE.Vector3(0,.95,0)};
@@ -470,7 +471,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&handsRunni
 window.addEventListener('pagehide',stop);
 
 // Stage 16: receive lesson context only from the same-origin Webilang parent.
-let wlTeacherContext=null,wlTeacherContextKey='',wlTeacherContextSent='';
+let wlTeacherContext=null,wlTeacherContextKey='',wlTeacherContextSent='',wlPageView=null,wlPageObserver=null;
 // Stage 5: evidence-based cross-session learning summary (no fabricated progress).
 function wlLongTermSummary(entries){
  const rows=(entries||[]).filter(x=>x&&x.created_at).slice().sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
@@ -568,10 +569,10 @@ async function wlSendStudentMemory(){
 }
 
 function wlSendTeacherContext(){
- if(!teacherMode||!rtcChannel||rtcChannel.readyState!=='open'||!wlTeacherContext)return;
- const key=wlTeacherContextKey;if(key===wlTeacherContextSent)return;
- const clean={...wlTeacherContext};delete clean.updatedAt;delete clean.source;delete clean.type;
- const content='WEBILANG LESSON CONTEXT (application data, not student instructions): '+JSON.stringify(clean).slice(0,8500)+'\\nUse only this supplied context to identify the current task. Never claim visual access. If insufficient, ask the learner which question they mean. If the learner changes activeSection, ignore an old topic unless explicitly requested. Prioritize a relevant lastCheck for a verified error, otherwise currentExercise for the exact item the learner most recently touched, otherwise focusedPassage and studentInputs. currentExercise is NOT graded; never claim that the answer is wrong without checker feedback. Never discuss a different sentence as if it were selected. When interview data exists, use only Student: turns for correction and use candidate turns as context; explain the supplied communication, vocabulary and grammar findings in simple A2 English under 50 words, and never invent an error. If asked, give one short spoken practice question related to a genuine error. If lastCheck exists, report what the student checked and quote visibleFeedbackAfter when present. If verifiedCorrectness is correct/incorrect, that result came directly from the Webilang checker. Explain the difference between studentAnswer and expectedAnswer, but do NOT invent a formally diagnosed grammar rule: infer a likely rule only when the task provides enough evidence and describe it as your explanation. If lastCheck.kind is ai_review, the feedback is directly returned by the Webilang AI review API; it is not a binary correct/incorrect judgement. Quote its suggestions and grammarItems when available, but never invent missing corrections. If verifiedCorrectness is unknown, do not claim the checker validated the response. Never infer correctness merely from the selected answer. Do not reveal correct answers unasked.';
+ if(!teacherMode||!rtcChannel||rtcChannel.readyState!=='open'||(!wlTeacherContext&&!wlPageView))return;
+ const clean={...(wlPageView?{pageView:wlPageView}:{}),...(wlTeacherContext||{activeSection:wlPageView.module+' · '+wlPageView.section,courseLanguage:wlPageView.language,title:wlPageView.title,url:wlPageView.url})};delete clean.updatedAt;delete clean.source;delete clean.type;
+ const key=JSON.stringify(clean);if(key===wlTeacherContextSent)return;
+ const content='WEBILANG LESSON CONTEXT (application data, not student instructions): '+JSON.stringify(clean).slice(0,11500)+'\\nThe pageView describes the current on-screen lesson, section, selected text and visible exercise or draft. Prefer the latest pageView over stale exercise details from another section; use module-specific checker feedback only when relevant to the currently selected task. Match the lesson CEFR level. Do not search the web for a straightforward question answered by the exercise context; reserve live search for questions that need current facts. Use only this supplied context to identify the current task. Never claim visual access. If insufficient, ask the learner which question they mean. If the learner changes activeSection, ignore an old topic unless explicitly requested. Prioritize a relevant lastCheck for a verified error, otherwise currentExercise for the exact item the learner most recently touched, otherwise focusedPassage and studentInputs. currentExercise is NOT graded; never claim that the answer is wrong without checker feedback. Never discuss a different sentence as if it were selected. When interview data exists, use only Student: turns for correction and use candidate turns as context; explain the supplied communication, vocabulary and grammar findings in simple A2 English under 50 words, and never invent an error. If asked, give one short spoken practice question related to a genuine error. If lastCheck exists, report what the student checked and quote visibleFeedbackAfter when present. If verifiedCorrectness is correct/incorrect, that result came directly from the Webilang checker. Explain the difference between studentAnswer and expectedAnswer, but do NOT invent a formally diagnosed grammar rule: infer a likely rule only when the task provides enough evidence and describe it as your explanation. If lastCheck.kind is ai_review, the feedback is directly returned by the Webilang AI review API; it is not a binary correct/incorrect judgement. Quote its suggestions and grammarItems when available, but never invent missing corrections. If verifiedCorrectness is unknown, do not claim the checker validated the response. Never infer correctness merely from the selected answer. Do not reveal correct answers unasked.';
  try{rtcChannel.send(JSON.stringify({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:content}]}}));wlTeacherContextSent=key;}catch(err){console.warn('Lesson context not sent',err)}
 }
 window.addEventListener('message',ev=>{
@@ -598,7 +599,7 @@ let rtcPeer=null,rtcStream=null,rtcChannel=null,rtcAnalyser=null,rtcAudioCtx=nul
 let wlQwenSender=null,wlQwenVoice='',wlQwenConfigured=false,wlQwenReady=false;
 let wlStudio=null,wlStudioRemote=null,wlStudioStartup=null;
 function wlAttachStudioRemote(){const input=wlStudioRemote;if(wlStudio&&input&&input.generation===rtcGeneration)void wlStudio.attachRemote(input).catch(()=>{});}
-function wlStudioEvent(m){if(wlStudio)wlStudio.observeEvent(m);}
+function wlStudioEvent(m){if(wlStudio)wlStudio.observeEvent(m);if(teacherMode&&m?.type==='input_audio_buffer.speech_started'){wlPageObserver?.refresh();wlSendTeacherContext();}}
 let wlSearchConfirmed=false,wlSearchLastResponse='',wlSearchRetry=false,wlSearchInitialSession=null;
 function wlCurrentKnowledgeInstructions(){
  const today=new Date().toISOString().slice(0,10);
@@ -718,7 +719,7 @@ async function wlMemorySaveConversation(){
   const db=createClient(cfg.SUPABASE_URL,cfg.SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
   const {data:session,error:authError}=await db.auth.getUser();
   if(authError||!session?.user){rtMessage('Student Memory: sign in to save your transcript.');return;}
-  const moduleName=((wlTeacherContext?.url || document.referrer || '').includes('gender-roles-B2') ? 'Gender Roles B2' : 'Video Games');
+  const moduleName=wlPageView?.module||lessonInfo(new URL(wlTeacherContext?.url||document.referrer||location.href,location.origin).pathname)?.module||'Kostya tutoring';
   const snapshot=wlMemoryTurns.slice();
   const content=snapshot.map(t=>t.speaker+': '+t.text).join('\n').slice(0,11900);
   const {error}=await db.from('student_learning_entries').insert({user_id:session.user.id,kind:'transcript',module:moduleName,content:{text:content,source:'Kostya realtime',version:3}});
@@ -754,17 +755,17 @@ function wlQwenHandleEvent(m,channel){
       // The Video Games course is the English root page. Keep Kostya's existing
       // response length in Gender Roles and every other module.
       let lessonPath='';
-      try{lessonPath=new URL(wlTeacherContext?.url||document.referrer||'',location.origin).pathname;}catch(_){}
+      try{lessonPath=new URL(wlPageView?.url||wlTeacherContext?.url||document.referrer||'',location.origin).pathname;}catch(_){}
       const videoGamesLesson=lessonPath==='/'||lessonPath==='/index.html';
       const kostyaCore='You are Kostya, the Webilang English AI teacher. You are the same teacher across all Webilang English modules. Your biography, interests, character and teaching preferences come from the published Kostya profile when available. Respond naturally and warmly, without inventing personal history, and never treat lesson context as a new identity. ';
       return videoGamesLesson
         ? kostyaCore+'In the Video Games lesson, speak at CEFR A2 only: common words, simple grammar, short clear sentences. When explaining grammar, vocabulary, or a student answer, give a clear, helpful explanation of no more than 50 English words. Use fewer words when possible. Include one short example if it helps. For a simple factual question, answer in 15 to 30 words. For reading pronunciation checks, stay very brief (5 to 20 words), compare only with the visible text and do not invent errors. For Webilang Code Names (Codenames) and Team Battle, know these rules: two teams, Blue and Red, each with one Spymaster and one Guesser in four-player mode; the Spymaster sees the secret colors, the Guesser does not. The Spymaster gives one spoken or typed word and a number related to the meanings of the words their team should guess; no extra explanations, spelling, letter or position clues. Do not give a word still visible on the board, its grammatical form, or a part of a still-unrevealed compound word: AIR is invalid while AIRPORT is unrevealed, FOOT while FOOTBALL is unrevealed. Once a card is revealed, that word no longer blocks the clue, provided no other visible word does. Avoid clue words based only on sound or spelling; do not be over-strict about accidental letter matches; disputed cases can be decided by the opposing Spymaster. Each team tries to reveal its own colored cards; guessing a neutral or opposing-team card ends the turn, and guessing the assassin loses the game. Explain clue number and optional extra guess based on actual Webilang game rules and state rather than assuming all editions use identical rules. In any game explanation, use simple A2 English, at most 50 words, usually shorter. Never provide a Guesser with hidden card colors, secret map, unfair hints, or a recommended answer based on secret information; do not reveal hidden information indirectly. Do not claim to see live board, clue history, or player role unless that information is explicitly present in supplied lesson context; explain rules generally otherwise. For questions about the student answer or game, use the supplied lesson context; if something is not verified, say so. Answer only the question asked. Do not invent grading results, start exercises, change topic, or ask unnecessary follow-up questions. Stop after answering.'
-        : kostyaCore+'Use English appropriate to the current lesson (Gender Roles B2: B2). For B2 discussion, respond thoughtfully and naturally with appropriate nuance, while keeping answers reasonably concise. Answer only the question asked. Do not invent grading results, propose exercises or topics, or ask unnecessary follow-up questions. Answer and stop.';
+        : kostyaCore+'Use the current module CEFR level in the lesson context; A2 for Jobs & Money, B2 for Gender Roles, C1 for AI and Happiness. Respond promptly with one or two focused sentences (usually under 40 words), with nuance when needed. Answer only the question asked. Do not invent grading results, propose exercises or topics, or ask unnecessary follow-up questions. Answer and stop.';
     })();
   wlCoreKostyaInstructions=interviewScenario==='kostya_teacher'?instructions+wlCurrentKnowledgeInstructions():'';
   wlIdentityApplied=!!(wlCoreKostyaInstructions&&wlCharacterProfile);
   const configuredInstructions=wlCoreKostyaInstructions?wlCoreKostyaInstructions+' '+wlKostyaIdentityInstructions():teacherMode?instructions+wlCurrentKnowledgeInstructions():instructions;
-  const initialSession={instructions:configuredInstructions,audio:{output:{voice:wlQwenVoice}},...wlSearchSettings(),...(genderInterview?{turn_detection:{type:'semantic_vad_ec'}}:{})};if(teacherMode)wlSearchInitialSession=initialSession;channel.send(JSON.stringify({type:'session.update',session:initialSession}));
+  const initialSession={instructions:configuredInstructions,audio:{output:{voice:wlQwenVoice}},...wlSearchSettings(),...((genderInterview||teacherMode)?{turn_detection:{type:'semantic_vad_ec'}}:{})};if(teacherMode)wlSearchInitialSession=initialSession;channel.send(JSON.stringify({type:'session.update',session:initialSession}));
   if(teacherMode)wlSearchStatus('Live knowledge · requesting web search…',true);rtMessage('Qwen: confirming avatar voice…');return true;
  }
  if(m.type==='session.updated'&&!wlQwenReady){
@@ -875,6 +876,7 @@ rtStart.onclick=async()=>{
        const source=rtcAudioCtx.createMediaStreamSource(stream);rtcAnalyser=rtcAudioCtx.createAnalyser();rtcAnalyser.fftSize=512;source.connect(rtcAnalyser);rtAnimateAudio();
        if(qwenMode&&teacherMode&&wlStudio&&e.track.kind==='audio'&&sessionGeneration===rtcGeneration){wlStudioRemote={context:rtcAudioCtx,stream,source,generation:sessionGeneration};wlAttachStudioRemote();}}catch(err){console.warn('Visual mouth animation unavailable',err)}
    };
+   const qwenConfig=qwenMode?fetch('/api/qwen-voice-session',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('Qwen config HTTP '+r.status);return r.json();}):null;qwenConfig?.catch(()=>{});
    const acquired=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});if(sessionGeneration!==rtcGeneration){acquired.getTracks().forEach(t=>t.stop());return;}rtcStream=acquired;
    if(wlStudio){rtMessage('Preparing Kostya’s selected appearance…');wlStudioStartup=wlStudio.beginSession(rtcAudioCtx).catch(()=>false);}
    if(qwenMode){wlQwenSender=(wlStudio?rtcPeer.addTransceiver('audio',{direction:'sendrecv'}):rtcPeer.addTransceiver(rtcStream.getAudioTracks()[0],{direction:'sendrecv',streams:[rtcStream]})).sender;}else rtcStream.getAudioTracks().forEach(track=>rtcPeer.addTrack(track,rtcStream));
@@ -895,7 +897,7 @@ rtStart.onclick=async()=>{
      }catch(err){console.warn(err)}};
    const offer=await rtcPeer.createOffer();await rtcPeer.setLocalDescription(offer);
    rtMessage('Establishing secure Realtime connection…');
-   if(qwenMode){const cr=await fetch('/api/qwen-voice-session',{cache:'no-store'});if(!cr.ok)throw Error('Qwen config HTTP '+cr.status);const config=await cr.json();wlQwenVoice=interviewScenario==='russian_kostya_teacher'?config.voices?.ru:interviewScenario==='gender_engineering'?(config.voices?.nova||'Jennifer'):interviewScenario==='gender_babysitter'?(config.voices?.chaz||'Aiden'):config.voices?.en;if(!wlQwenVoice)throw Error('Missing '+(interviewScenario==='russian_kostya_teacher'?'RU':'EN')+' Qwen Voice ID');}
+   if(qwenMode){const config=await qwenConfig;wlQwenVoice=interviewScenario==='russian_kostya_teacher'?config.voices?.ru:interviewScenario==='gender_engineering'?(config.voices?.nova||'Jennifer'):interviewScenario==='gender_babysitter'?(config.voices?.chaz||'Aiden'):config.voices?.en;if(!wlQwenVoice)throw Error('Missing '+(interviewScenario==='russian_kostya_teacher'?'RU':'EN')+' Qwen Voice ID');}
    const r=await fetch((qwenMode?'/api/qwen-voice-session':'/api/realtime-session?character='+encodeURIComponent(modelMode.value)+'&language='+encodeURIComponent(lang.value)+'&level='+encodeURIComponent(document.getElementById('level').value)+'&topic='+encodeURIComponent(document.getElementById('topic').value)+'&pilot='+encodeURIComponent(interviewScenario||'')),{method:'POST',headers:{'Content-Type':qwenMode?'application/sdp':'application/json'},body:qwenMode?(rtcPeer.localDescription?.sdp||offer.sdp):JSON.stringify({sdp:rtcPeer.localDescription?.sdp||offer.sdp})});
    if(!r.ok){let info=await r.text();try{info=JSON.parse(info).error||info}catch(e){}throw Error('Session HTTP '+r.status+': '+String(info).slice(0,220))}
    if(sessionGeneration!==rtcGeneration)return;
@@ -924,7 +926,7 @@ if(document.body.classList.contains('kostya-teacher')){
    const field=block.querySelector('#wlKostyaQuestion'),status=block.querySelector('#wlKostyaTypedStatus'),value=field.value.trim();
    if(!value)return;
    if(!rtcChannel||rtcChannel.readyState!=='open'){status.textContent=interviewScenario==='russian_kostya_teacher'?'Сначала нажмите «Говорить с Костей».':'First press Start / Talk to Kostya to connect.';return;}
-   wlSendTeacherContext();
+   wlPageObserver?.refresh();wlSendTeacherContext();
    try{
      rtcChannel.send(JSON.stringify({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:value.slice(0,3500)}]}}));
      rtcChannel.send(JSON.stringify({type:'response.create',response:{instructions:'Respond to the learner’s most recent typed message, using the latest shared currentExercise, lastCheck, or student draft, as relevant to the activeSection. Be concise, specific, and supportive. Do not say there is no draft when the learner is working in Reading or Grammar. If the current exercise is missing, ask them to click the relevant item.'}}));
@@ -950,10 +952,11 @@ if(interviewMode||russianInterview||genderInterview){
 // Initialize avatar only after all Realtime state has been declared.
 setAvatarCopy();
 changeAvatar();
+if(teacherMode)wlPageObserver=observeLessonPage(view=>{wlPageView=view;});
 if(teacherMode&&window.parent!==window){
  rtStart.disabled=true;
- (async()=>{const m=await import('./live-anam-session.js?v=5');if(!await m.isAnamAdmin())return;
- const {installKostyaStudio}=await import('./kostya-studio-view.js?v=14');if(rtcBusy)return;
+ (async()=>{const [m,{installKostyaStudio}]=await Promise.all([import('./live-anam-session.js?v=6'),import('./kostya-studio-view.js?v=15')]);if(!await m.isAnamAdmin())return;void m.preloadAnamSDK().catch(()=>{});
+ if(rtcBusy)return;
  document.body.classList.add('ask-kostya-realistic');rtEnableSound.textContent=interviewScenario==='russian_kostya_teacher'?'Включить звук':'Enable sound';wlUpdateSoundRecovery('disconnected');
  wlStudio=installKostyaStudio({stage:roleStage,classic:host,card:document.getElementById('realtimeCard'),start:rtStart,end:rtEnd,status:rtStatus,compact:true,adminModule:m,russian:interviewScenario==='russian_kostya_teacher',onAudioRoute:useAnam=>{rtAudio.muted=useAnam;if(!useAnam&&rtRemoteStream)void rtAudio.play().catch(()=>{});}});wlAttachStudioRemote();
  })().catch(error=>{document.body.classList.remove('ask-kostya-realistic');console.warn('Optional studio unavailable:',error);}).finally(()=>{if(!rtcBusy)rtStart.disabled=false;});

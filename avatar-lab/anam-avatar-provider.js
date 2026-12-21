@@ -1,11 +1,12 @@
 // Managed provider adapter for AvatarEngine. Only explicit tutor audio is sent; no microphone.
+let sdkPromise;
+export function preloadAnamSDK(){return sdkPromise||(sdkPromise=import('https://esm.sh/@anam-ai/js-sdk@4.29.1').catch(e=>{sdkPromise=null;throw e;}));}
 export class AnamAvatarProvider {
  constructor({getToken,video,onClosed=()=>{}}){this.getToken=getToken;this.video=video;this.onClosed=onClosed;this.client=null;this.input=null;this.rate=0;this.closed=false;this.abort=null;this.signal=null;}
  async connect({signal}){
   this.signal=signal;this.abort=()=>{void this.disconnect();};signal.addEventListener('abort',this.abort,{once:true});
   const check=()=>{if(signal.aborted||this.closed)throw Error('Cancelled');};
-  const {createClient,AnamEvent}=await import('https://esm.sh/@anam-ai/js-sdk@4.29.1');check();
-  const token=await this.getToken(signal);check();
+  const [{createClient,AnamEvent},token]=await Promise.all([preloadAnamSDK(),this.getToken(signal)]);check();
   this.client=createClient(token,{disableInputAudio:true,retry:{maxAttempts:1}});
   this.client.addListener(AnamEvent.CONNECTION_CLOSED,()=>{if(!this.closed){this.closed=true;this.onClosed();}});
   await this.client.streamToVideoElement(this.video.id);check();

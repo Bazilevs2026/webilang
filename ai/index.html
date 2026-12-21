@@ -643,4 +643,4 @@ get('ai-word-practice')?.addEventListener('click',()=>generate('words'));get('ai
 document.querySelectorAll('nav.tabs .tab').forEach(button=>button.addEventListener('click',()=>{if(['mystockwords','mystockgrammar'].includes(button.dataset.tab))refresh();}));
 db.auth.onAuthStateChange((_event,session)=>{if(session?.user?.id===currentUser?.id)return;stockRevision++;currentUser=null;entries=[];render('words');render('grammar');queueMicrotask(refresh);});
 refresh();
-</script></body></html>
+</script><script defer src="/avatar-lab/ask-kostya-launcher.js?v=1"></script></body></html>

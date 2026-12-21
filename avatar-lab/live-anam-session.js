@@ -1,5 +1,6 @@
 // Live Qwen -> Anam adapter. The existing AudioBridge supplies remote tutor PCM only.
-import {AnamAvatarProvider} from './anam-avatar-provider.js?v=1';
+import {AnamAvatarProvider,preloadAnamSDK} from './anam-avatar-provider.js?v=2';
+export {preloadAnamSDK};
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
 import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from '/student-memory/config.js';
 let auth;
@@ -14,9 +15,11 @@ export async function getAnamPilotToken(signal,{compact=false}={}){
 export async function getAnamPilotPoster(){
  const {data}=await getAuth().auth.getSession();
  if(!data.session?.access_token)return null;
+ const key='wl.anam.poster.'+data.session.user.id;
+ try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved?.url?.startsWith('https://')&&Date.now()-saved.at<3600000)return saved.url;}catch{}
  const r=await fetch('/api/managed-avatar-session',{method:'GET',headers:{Authorization:'Bearer '+data.session.access_token},cache:'no-store'});
  if(!r.ok)return null;
- const d=await r.json();return typeof d.imageUrl==='string'&&d.imageUrl.startsWith('https://')?d.imageUrl:null;
+ const d=await r.json();const url=typeof d.imageUrl==='string'&&d.imageUrl.startsWith('https://')?d.imageUrl:null;if(url)try{sessionStorage.setItem(key,JSON.stringify({url,at:Date.now()}));}catch{}return url;
 }
 export async function isAnamAdmin(){
  try{const a=getAuth();const {data:{user}}=await a.auth.getUser();if(!user)return false;const {data,error}=await a.from('webilang_admins').select('user_id').eq('user_id',user.id).maybeSingle();return !error&&!!data;}catch{return false;}
