@@ -628,13 +628,16 @@ async function selfBookingNotice(req,res,body){
  const token=String(req.headers.authorization||'').match(/^Bearer ([A-Za-z0-9._-]{20,8192})$/i);
  if(!token||! /^[0-9a-f-]{36}$/i.test(body.id||''))return res.status(401).json({error:'Valid signed-in booking required'});
  const {SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASSWORD}=process.env;
+ const recipient=String(process.env.WEBILANG_BOOKING_TEACHER_EMAIL||'').trim();
+ // Booking notices must use the explicitly configured teacher recipient, never the SMTP sender.
+ if(!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(recipient))return res.status(503).json({error:'Teacher notification recipient not configured'});
  if(!SMTP_HOST||!SMTP_USER||!SMTP_PASSWORD||!['465','587'].includes(SMTP_PORT))return res.status(503).json({error:'Teacher email unavailable'});
  const headers={apikey:CLASSROOM_AUTH_PUBLIC_KEY,Authorization:'Bearer '+token[1],'Content-Type':'application/json'};
  const rpc=async fn=>{const r=await fetch(CLASSROOM_AUTH_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers,body:JSON.stringify({p_id:body.id}),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Booking authorization failed');return r.json();};
  try{const b=await rpc('webilang_self_notice_claim');if(!b)return res.status(409).json({error:'Notification already sent or recently attempted'});
  const transport=require('nodemailer').createTransport({host:SMTP_HOST,port:Number(SMTP_PORT),secure:SMTP_PORT==='465',requireTLS:SMTP_PORT==='587',auth:{user:SMTP_USER,pass:SMTP_PASSWORD},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000,tls:{minVersion:'TLSv1.2'}});
  const when=new Intl.DateTimeFormat('en-GB',{timeZone:b.timezone,dateStyle:'full',timeStyle:'short'}).format(new Date(b.startsAt));
- const delivery=await transport.sendMail({from:{name:'Webilang',address:SMTP_USER},to:process.env.WEBILANG_BOOKING_TEACHER_EMAIL||SMTP_USER,subject:'Webilang · Student booked Lukas',text:[b.student+' booked an AI lesson with Lukas.',b.topic+' · '+b.minutes+' minutes',when+' ('+b.timezone+')','Confirmed automatically. No approval necessary.','View in Teacher Studio: https://webilang-git-test-qwen-webilang.vercel.app/webilang-global/webilang-ai-lesson-studio.html'].join('\n'),disableFileAccess:true,disableUrlAccess:true});
+ const delivery=await transport.sendMail({from:{name:'Webilang',address:SMTP_USER},to:recipient,subject:'Webilang · Student booked Lukas',text:[b.student+' booked an AI lesson with Lukas.',b.topic+' · '+b.minutes+' minutes',when+' ('+b.timezone+')','Confirmed automatically. No approval necessary.','View in Teacher Studio: https://webilang-git-test-qwen-webilang.vercel.app/webilang-global/webilang-ai-lesson-studio.html'].join('\n'),disableFileAccess:true,disableUrlAccess:true});
  if(!delivery.accepted?.length)throw Error('Teacher mail not accepted');await rpc('webilang_self_notice_sent');return res.status(200).json({sent:true});
  }catch(e){console.error('Self booking notification failed',String(e?.code||'UNKNOWN'));return res.status(503).json({error:'Email unavailable; booking visible in Teacher Studio'});}
 }
