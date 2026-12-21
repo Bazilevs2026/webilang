@@ -53,9 +53,73 @@ function storageTools(parent,label='Manage storage'){
  const details=document.createElement('details');details.className='lesson-tools';text(details,'summary',label);const tools=document.createElement('div');tools.className='actions';details.append(tools);parent.append(details);return tools;
 }
 function savedTurns(plain){return String(plain||'').split(/\n\s*\n/).map(x=>{const i=x.indexOf(': ');return i>0?{speaker:x.slice(0,i),text:x.slice(i+2)}:null;}).filter(Boolean);}
+function mountClassFeedback(parent,turns,source,topic,valid){
+ const speakers=[...new Set(turns.map(t=>t.speaker).filter(s=>s&&s!=='Unidentified speaker'))];
+ if(!speakers.length)return;
+ const uid=owner,alive=()=>valid()&&owner===uid&&panel.isConnected;
+ const panel=document.createElement('section');panel.className='lesson-feedback';panel.style.borderColor='#9db9a3';parent.append(panel);
+ text(panel,'h3','AI feedback for your students');
+ text(panel,'p','Select the students who actually spoke (not the teacher or AI tutor). By pressing Generate, you confirm permission to process this lesson transcript with AI. Review the reports before sharing.','small');
+ const selection=document.createElement('div');selection.className='feedback-settings';panel.append(selection);
+ let busy=false;const checks=[];
+ for(const speaker of speakers){
+  const count=turns.filter(t=>t.speaker===speaker).map(t=>t.text).join(' ').trim().split(/\s+/).filter(Boolean).length;
+  const label=document.createElement('label');label.style.cssText='display:flex;flex-direction:row;align-items:center;gap:8px;padding:8px 11px;background:white;border:1px solid #cbd9cc;border-radius:8px';
+  const check=document.createElement('input');check.type='checkbox';check.disabled=count<5;label.append(check,document.createTextNode(speaker+(count<5?' (too little speech)':'')));selection.append(label);checks.push({speaker,check,eligible:count>=5});check.onchange=sync;
+ }
+ const settings=document.createElement('div');settings.className='feedback-settings';settings.style.marginTop='12px';panel.append(settings);
+ function addSelect(label,values,selected){const l=text(settings,'label',label),el=document.createElement('select');for(const v of values)el.add(new Option(v,v));el.value=selected;l.append(el);return el;}
+ const language=addSelect('Language',['English','Russian'],/russian|русск/i.test(topic)?'Russian':'English');
+ const level=addSelect('Level (optional)',['Not specified','A1','A2','B1','B2','C1','C2'],'Not specified');
+ const run=text(settings,'button','Generate student feedback');const status=text(panel,'p','Choose the students to assess.','small');status.setAttribute('role','status');
+ const results=document.createElement('div');panel.append(results);const reports=new Map();
+ function sync(){const selected=checks.filter(x=>x.check.checked);run.disabled=busy||!selected.length;run.textContent=selected.length>1?'Generate feedback for '+selected.length+' students':'Generate student feedback';for(const x of checks)x.check.disabled=busy||!x.eligible;language.disabled=level.disabled=busy;}
+ function reset(){reports.clear();results.replaceChildren();sync();}
+ language.onchange=level.onchange=reset;sync();
+ function showReport(card,speaker,reportData,lang,cefr){
+  card.replaceChildren();text(card,'h3',speaker);const output=document.createElement('div');output.className='feedback-results';card.append(output);
+  for(const [label,value] of [['Communication',reportData.communication],['Grammar',reportData.grammar],['Vocabulary',reportData.vocabulary]]){text(output,'h3',label);text(output,'p',value||'Not enough evidence.');}
+  const corrections=Array.isArray(reportData.corrections)?reportData.corrections:[];
+  if(corrections.length){text(output,'h3','Corrections');for(const correction of corrections){const line=document.createElement('div');line.className='feedback-correction';text(line,'strong',correction.category);const p=document.createElement('p');text(p,'span',correction.original,'feedback-original');p.append(document.createTextNode(' → '));text(p,'span',correction.correction,'feedback-better');text(line,'p',correction.explanation||'');line.prepend(p);output.append(line);}}
+  text(output,'h3','Next step');text(output,'p',reportData.nextStep||'Review with your teacher.');
+  const report=output.innerText.trim(),plain='AI lesson feedback — '+speaker+'\n'+String(topic||'Language lesson')+'\n\n'+report;
+  const structured=JSON.stringify({version:'webilang-lesson-feedback-v2',report,language:lang,level:cefr,corrections});
+  const actions=document.createElement('div');actions.className='actions';card.append(actions);
+  const copy=text(actions,'button','Copy feedback','secondary'),download=text(actions,'button','Download feedback','secondary');
+  const deliveryStatus=text(card,'p','','small');deliveryStatus.setAttribute('role','status');
+  copy.onclick=async()=>{if(!alive())return;try{await navigator.clipboard.writeText(plain);deliveryStatus.textContent='Copied. Share it privately with this student.';}catch{deliveryStatus.textContent='Copy unavailable. Download the report instead.';}};
+  download.onclick=()=>{if(!alive())return;const file=new Blob([plain+'\n'],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download='webilang-feedback-'+speaker.replace(/[^\p{L}\p{N}-]+/gu,'-').slice(0,70)+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  if(navigator.share){const share=text(actions,'button','Share feedback','secondary');share.onclick=async()=>{if(!alive())return;try{await navigator.share({title:'Webilang feedback',text:plain});}catch(e){if(e.name!=='AbortError')deliveryStatus.textContent='Sharing unavailable. Copy or download the report instead.';}};}
+  const sendRow=document.createElement('div');sendRow.className='actions';card.append(sendRow);
+  const email=document.createElement('input');email.type='email';email.placeholder='Verified student account email';email.setAttribute('aria-label','Account email for '+speaker);email.style.cssText='font:inherit;padding:9px;border:1px solid #b9c9bd;border-radius:8px;max-width:100%';sendRow.append(email);
+  const send=text(sendRow,'button','Send to My Feedback');
+  send.onclick=async()=>{if(!alive())return;const to=email.value.trim();if(!to||!email.checkValidity()){deliveryStatus.textContent='Enter the correct student account email.';return;}if(!confirm('Send the reviewed report for '+speaker+' to '+to+'?'))return;
+   send.disabled=true;deliveryStatus.textContent='Sending…';
+   try{const {data}=await auth.auth.getSession();if(!alive()||data.session?.user.id!==uid)throw Error('Sign in again.');const {error}=await auth.rpc('webilang_send_lesson_feedback',{p_email:to,p_topic:String(topic||'Language lesson').slice(0,160),p_feedback:structured.length<=24000?structured:report});if(error)throw error;if(alive())deliveryStatus.textContent='Sent to the student’s My Feedback page.';}catch(e){if(alive()){deliveryStatus.textContent=e.message||'Unable to send feedback.';send.disabled=false;}}};
+ }
+ run.onclick=async()=>{
+  if(busy||!alive())return;
+  const selected=checks.filter(x=>x.check.checked).map(x=>x.speaker),lang=language.value,cefr=level.value,queue=selected.filter(s=>reports.get(s)?.done!==true);
+  if(!queue.length){status.textContent='All selected reports are already generated. Review and share them below.';return;}
+  busy=true;sync();let finished=0,failed=0;
+  try{
+   const {data,error}=await auth.auth.getSession();if(error||!data.session?.access_token||data.session.user.id!==uid||!alive())throw Error('Sign in again to analyse this lesson.');
+   const access=data.session.access_token;status.textContent='Generating '+queue.length+' individual reports…';
+   for(const speaker of queue){if(!alive())return;const old=reports.get(speaker);const card=old?.card||document.createElement('article');if(!old)results.append(card);card.replaceChildren();text(card,'h3',speaker);text(card,'p','Waiting for analysis…','small');reports.set(speaker,{card,done:false});}
+   let cursor=0;
+   async function worker(){while(cursor<queue.length&&alive()){const speaker=queue[cursor++],entry=reports.get(speaker);try{
+    const response=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},body:JSON.stringify({action:'lessonFeedback',...source,topic,speaker,language:lang,level:cefr})});const result=await response.json();if(!alive())return;if(!response.ok)throw Error(result.error||'Unable to generate feedback.');showReport(entry.card,speaker,result,lang,cefr);entry.done=true;
+   }catch(e){if(!alive())return;failed++;entry.card.replaceChildren();text(entry.card,'h3',speaker);text(entry.card,'p',e.message||'Could not generate feedback.','error');}finally{if(alive()){finished++;status.textContent=finished+' of '+queue.length+' reports checked…';}}}}
+   await Promise.all(Array.from({length:Math.min(2,queue.length)},()=>worker()));if(alive())status.textContent=failed?'Some reports could not be generated. Press Generate again to retry only those reports.':'Feedback ready. Review each report and share it with the relevant student.';
+  }catch(e){if(alive())status.textContent=e.message||'Unable to generate feedback.';}finally{busy=false;if(alive())sync();}
+ };
+ if(new URLSearchParams(location.search).get('feedback')==='1'&&panel.closest('[data-latest-lesson]')&&!document.querySelector('[data-feedback-focused]')){panel.dataset.feedbackFocused='1';setTimeout(()=>{if(alive())panel.scrollIntoView({behavior:'smooth',block:'start'});},100);}
+}
+
 function mountFeedback(parent,controls,turns,source,topic,valid,quick=true){
+ mountClassFeedback(parent,turns,source,topic,valid);quick=false;
  const speakers=[...new Set(turns.map(t=>t.speaker).filter(Boolean))];if(!speakers.length)return;
- const launch=quick?null:text(controls,'button','Get AI feedback','feedback-launch');
+ const launch=quick?null:text(controls,'button','Individual feedback settings','secondary');
  const panel=document.createElement('section');panel.className='lesson-feedback';panel.hidden=!quick;parent.append(panel);
  text(panel,'strong','Individual participant feedback');
  const settings=document.createElement('div');settings.className='feedback-settings';panel.append(settings);
@@ -356,7 +420,7 @@ function mountQwenRecovery(row,r,item,gen,auto=false){
  });
 }
 
-async function loadFiles(r,root,btn,gen,auto=false){if(!owner||gen!==generation)return;btn.disabled=true;root.replaceChildren();text(root,'p','Checking Cloudflare recording and transcript status…','small');
+async function loadFiles(r,root,btn,gen,auto=false,follow=0){if(!owner||gen!==generation)return;clearTimeout(btn.feedbackFollowTimer);btn.disabled=true;root.replaceChildren();text(root,'p','Checking Cloudflare recording and transcript status…','small');
  try{const {data,error}=await auth.auth.getSession();if(error||!data.session?.access_token||data.session.user.id!==owner)throw Error('Sign in again to retrieve files.');
  const res=await fetch('/api/webilang-rtk',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({action:'lessonArchive',archive:r.proof})});const result=await res.json();
  if(gen!==generation)return;if(!res.ok)throw Error(result.error||'Unable to retrieve files.');root.replaceChildren();
@@ -375,10 +439,11 @@ async function loadFiles(r,root,btn,gen,auto=false){if(!owner||gen!==generation)
  else text(row,'p','The transcript could not be verified. Try checking again; no broken download link is displayed.','small');
  root.append(row);}
  if(recordings.length&&!transcripts.length)text(root,'p','Transcript retrieval can be checked after a recording is uploaded.','small');
- if(auto&&autoQwenEnabled()&&!recordings.some(x=>x.status==='UPLOADED'))setTimeout(()=>{if(gen===generation&&root.isConnected&&autoQwenEnabled()&&!btn.disabled)void loadFiles(r,root,btn,gen,true);},12000);
+ if(auto&&autoQwenEnabled()&&!recordings.some(x=>x.status==='UPLOADED'))btn.feedbackFollowTimer=setTimeout(()=>{if(gen===generation&&root.isConnected&&autoQwenEnabled()&&!btn.disabled)void loadFiles(r,root,btn,gen,true,follow);},12000);
+ else if(follow>0&&result.transcriptionEnabled!==false&&!transcripts.some(x=>x.status==='available')&&(!transcripts.length||transcripts.some(x=>['pending','meeting_live','unavailable'].includes(x.status)))){text(root,'p','Waiting for the lesson transcript. Checking again automatically in 12 seconds…','small');btn.feedbackFollowTimer=setTimeout(()=>{if(gen===generation&&root.isConnected&&!btn.disabled)void loadFiles(r,root,btn,gen,auto,follow-1);},12000);}
  }catch(e){if(gen===generation){root.replaceChildren();text(root,'p',String(e.message||e),'error');}}finally{if(gen===generation)btn.disabled=false;}}
 function render(){const gen=++generation,root=$('lessons');root.replaceChildren();const list=records();if(independentArchiveError)text(root,'p','Independent lessons: '+independentArchiveError,'small');const settings=document.createElement('details');settings.style.cssText='margin:12px 0;color:#315f45';text(settings,'summary','Automatic transcription and storage settings');root.append(settings);const retain=document.createElement('label');retain.style.cssText='display:flex;align-items:center;gap:8px;margin:12px 0';const retainBox=document.createElement('input');retainBox.type='checkbox';retainBox.checked=autoArchiveEnabled();retain.append(retainBox,document.createTextNode('Automatically save available lesson transcripts privately'));settings.append(retain);text(settings,'p','Only enable if you have participant permission to retain all transcripts in this browser’s recent lesson list. Checks recent lessons whenever you open or refresh the archive. No video recording required.','small');retainBox.onchange=()=>{if(retainBox.checked&&!confirm('Confirm permission to privately retain transcripts of these recent lessons, including those without video.')){retainBox.checked=false;return;}try{localStorage.setItem('webilang.transcript.retain:'+owner,retainBox.checked?'yes':'no');}catch{}render();};const prefs=document.createElement('label');prefs.style.cssText='display:flex;align-items:center;gap:8px;margin:12px 0';const autoBox=document.createElement('input');autoBox.type='checkbox';autoBox.checked=autoQwenEnabled();prefs.append(autoBox,document.createTextNode('Automatically transcribe the latest lesson with Qwen'));settings.append(prefs);text(settings,'p','When enabled, opening this archive checks the latest recording, sends it to Qwen and saves the transcript privately. Enable only with participant permission; API charges may apply.','small');autoBox.onchange=()=>{try{localStorage.setItem('webilang.qwen.auto:'+owner,autoBox.checked?'yes':'no');}catch{}if(autoBox.checked)render();};if(!list.length){text(root,'p','No recent transcribed or recorded lessons on this browser yet. Enable transcription when creating your next classroom.');return;}
- for(const r of list){const card=document.createElement('article');text(card,'h2',String(r.topic||'Webilang lesson'));text(card,'p',stamp(r.created),'small');const actions=document.createElement('div');actions.className='actions';const btn=document.createElement('button');btn.textContent='Check recording and transcript';const output=document.createElement('div');btn.onclick=()=>loadFiles(r,output,btn,gen,autoQwenEnabled());actions.append(btn);card.append(actions,output);root.append(card);if(r===list[0])void loadFiles(r,output,btn,gen,autoQwenEnabled());else if(autoArchiveEnabled())void loadFiles(r,output,btn,gen,false);}}
+ for(const r of list){const card=document.createElement('article');if(r===list[0])card.dataset.latestLesson='1';text(card,'h2',String(r.topic||'Webilang lesson'));text(card,'p',stamp(r.created),'small');const actions=document.createElement('div');actions.className='actions';const btn=document.createElement('button');btn.textContent='Check recording and transcript';const output=document.createElement('div');btn.onclick=()=>loadFiles(r,output,btn,gen,autoQwenEnabled());actions.append(btn);card.append(actions,output);root.append(card);if(r===list[0])void loadFiles(r,output,btn,gen,autoQwenEnabled(),new URLSearchParams(location.search).get('feedback')==='1'?5:0);else if(autoArchiveEnabled())void loadFiles(r,output,btn,gen,false);}}
 async function verify(){const gen=++generation;++cloudEpoch;owner='';cloudReady=false;for(const upload of activeUploads)void upload.abort();activeUploads.clear();$('savedLessons').replaceChildren();$('savedStatus').textContent='';$('lessons').replaceChildren();$('refresh').disabled=true;try{const {data:{user},error}=await auth.auth.getUser();if(gen!==generation)return;if(error||!user)throw Error('Sign in to your Webilang teacher account first.');const {data,error:err}=await auth.from('webilang_admins').select('user_id').eq('user_id',user.id).maybeSingle();if(gen!==generation)return;if(err||!data)throw Error('This page requires a verified Webilang administrator account.');owner=user.id;$('status').textContent='Verified teacher account';$('refresh').disabled=false;await Promise.all([refreshSaved(),refreshIndependent()]);if(gen===generation)render();}catch(e){if(gen===generation)$('status').textContent=String(e.message||e);}}
 $('refresh').onclick=async()=>{await Promise.all([refreshSaved(),refreshIndependent()]);render();};auth.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'){++generation;++cloudEpoch;owner='';cloudReady=false;for(const upload of activeUploads)void upload.abort();activeUploads.clear();$('savedLessons').replaceChildren();$('savedStatus').textContent='';$('lessons').replaceChildren();$('refresh').disabled=true;$('status').textContent='Signed out.';}else if(event==='SIGNED_IN'&&!owner)queueMicrotask(verify);});verify();
 </script></body></html>
