@@ -612,7 +612,7 @@ async function accessLukas(req,res,body){
  const b=q.data;
  if(!b||b.status==='denied')return res.status(403).json({error:'Invalid or unavailable private invitation. Ask Webilang for a fresh link.'});
  if(b.status!=='active')return res.status(200).json(b);
- if(body.direct===true){if(b.recorded||b.transcript)return res.status(409).json({error:'Direct test cannot record via Cloudflare.'});if(!b.generation){const reserved=await lukasGuestRpc('webilang_lukas_guest_consume',{p_id:b.id,p_action:'kostyaJoin'});if(reserved.status!==200||reserved.data!==true){await lukasGuestRpc('webilang_lukas_guest_end',{p_id:b.id});return res.status(503).json({error:'Unable to reserve the Direct lesson media slot. Ask Webilang for a fresh invitation.'});}}const proof=aiProof({m:crypto.randomUUID(),s:b.id,e:b.expires,character:'lukas',language:'en',level:b.level,minutes:b.minutes||21,format:'structured',moduleId:'art-value',topic:b.topic,independent:true,guestInvite:true,direct:true,...(b.generation?{g:b.generation}:{}),...(body.cameraVision===true?{vision:true}:{}),voice:b.settings?.voice||'Theo Calm'});const history=b.memoryConsented===true?await lukasGuestRpc('webilang_lukas_recall',{p_session:b.id,p_query:b.topic}):null;const archived=history?.status===200&&history.data?.authorized===true;return res.status(200).json({status:'active',aiLesson:proof,expiresAt:b.expires*1000,topic:b.topic,minutes:b.minutes||21,plan:{brief:b.brief},level:b.level,settings:b.settings||{},memory:b.memory||[],memoryConsented:b.memoryConsented===true,longTermMemory:archived,history:archived?history.data:null,resumeEnabled:!!b.generation,resumed:b.resumed===true,startedAt:b.started?b.started*1000:null,deadline:b.deadline?b.deadline*1000:null,turnBase:b.turnBase||0,currentTurns:b.currentTurns||[]});}
+ if(body.direct===true){if(b.recorded||b.transcript)return res.status(409).json({error:'Direct test cannot record via Cloudflare.'});if(!b.generation){const reserved=await lukasGuestRpc('webilang_lukas_guest_consume',{p_id:b.id,p_action:'kostyaJoin'});if(reserved.status!==200||reserved.data!==true){await lukasGuestRpc('webilang_lukas_guest_end',{p_id:b.id});return res.status(503).json({error:'Unable to reserve the Direct lesson media slot. Ask Webilang for a fresh invitation.'});}}const proof=aiProof({m:crypto.randomUUID(),s:b.id,e:b.expires,character:'lukas',language:'en',level:b.level,minutes:b.minutes||21,format:'structured',moduleId:b.settings?.selfBooking===true?b.settings.bookingModule:'art-value',topic:b.topic,independent:true,guestInvite:true,direct:true,...(b.generation?{g:b.generation}:{}),...(body.cameraVision===true?{vision:true}:{}),voice:b.settings?.voice||'Theo Calm'});const history=b.memoryConsented===true?await lukasGuestRpc('webilang_lukas_recall',{p_session:b.id,p_query:b.topic}):null;const archived=history?.status===200&&history.data?.authorized===true;return res.status(200).json({status:'active',aiLesson:proof,expiresAt:b.expires*1000,topic:b.topic,minutes:b.minutes||21,plan:{brief:b.brief},level:b.level,settings:b.settings||{},memory:b.memory||[],memoryConsented:b.memoryConsented===true,longTermMemory:archived,history:archived?history.data:null,resumeEnabled:!!b.generation,resumed:b.resumed===true,startedAt:b.started?b.started*1000:null,deadline:b.deadline?b.deadline*1000:null,turnBase:b.turnBase||0,currentTurns:b.currentTurns||[]});}
  try{
  const meeting=await cfPost('/meetings',{title:'Webilang · Private Lukas lesson',record_on_start:b.recorded===true,transcribe_on_end:b.transcript===true});
  if(!meeting?.id)throw Error('Missing meeting');
@@ -622,6 +622,21 @@ async function accessLukas(req,res,body){
  const proof=aiProof({m:meeting.id,h:participant.id,s:b.id,e:b.expires,character:'lukas',language:'en',level:b.level,minutes:b.minutes||21,format:'structured',moduleId:'art-value',topic:b.topic,independent:true,guestInvite:true,recorded:b.recorded===true});
  return res.status(200).json({status:'active',authToken:participant.token,hostId:participant.id,aiLesson:proof,expiresAt:b.expires*1000,topic:b.topic,plan:{topic:b.topic,brief:b.brief,stages:['One-minute small talk','Art discussion and vocabulary','Collector roleplay','Feedback and closing']},config:{teacher:'lukas',language:'en',level:b.level,minutes:b.minutes||21,format:'structured',moduleId:'art-value'},recorded:b.recorded===true,recordingMode:b.recorded===true?'auto':'off',transcript:b.transcript===true});
  }catch(e){await lukasGuestRpc('webilang_lukas_guest_end',{p_id:b.id});return res.status(502).json({error:'Unable to create the AI classroom. Ask the administrator for a replacement invitation.'});}
+}
+
+async function selfBookingNotice(req,res,body){
+ const token=String(req.headers.authorization||'').match(/^Bearer ([A-Za-z0-9._-]{20,8192})$/i);
+ if(!token||! /^[0-9a-f-]{36}$/i.test(body.id||''))return res.status(401).json({error:'Valid signed-in booking required'});
+ const {SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASSWORD}=process.env;
+ if(!SMTP_HOST||!SMTP_USER||!SMTP_PASSWORD||!['465','587'].includes(SMTP_PORT))return res.status(503).json({error:'Teacher email unavailable'});
+ const headers={apikey:CLASSROOM_AUTH_PUBLIC_KEY,Authorization:'Bearer '+token[1],'Content-Type':'application/json'};
+ const rpc=async fn=>{const r=await fetch(CLASSROOM_AUTH_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers,body:JSON.stringify({p_id:body.id}),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Booking authorization failed');return r.json();};
+ try{const b=await rpc('webilang_self_notice_claim');if(!b)return res.status(409).json({error:'Notification already sent or recently attempted'});
+ const transport=require('nodemailer').createTransport({host:SMTP_HOST,port:Number(SMTP_PORT),secure:SMTP_PORT==='465',requireTLS:SMTP_PORT==='587',auth:{user:SMTP_USER,pass:SMTP_PASSWORD},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000,tls:{minVersion:'TLSv1.2'}});
+ const when=new Intl.DateTimeFormat('en-GB',{timeZone:b.timezone,dateStyle:'full',timeStyle:'short'}).format(new Date(b.startsAt));
+ const delivery=await transport.sendMail({from:{name:'Webilang',address:SMTP_USER},to:process.env.WEBILANG_BOOKING_TEACHER_EMAIL||SMTP_USER,subject:'Webilang · Student booked Lukas',text:[b.student+' booked an AI lesson with Lukas.',b.topic+' · '+b.minutes+' minutes',when+' ('+b.timezone+')','Confirmed automatically. No approval necessary.','View in Teacher Studio: https://webilang-git-test-qwen-webilang.vercel.app/webilang-global/webilang-ai-lesson-studio.html'].join('\n'),disableFileAccess:true,disableUrlAccess:true});
+ if(!delivery.accepted?.length)throw Error('Teacher mail not accepted');await rpc('webilang_self_notice_sent');return res.status(200).json({sent:true});
+ }catch(e){console.error('Self booking notification failed',String(e?.code||'UNKNOWN'));return res.status(503).json({error:'Email unavailable; booking visible in Teacher Studio'});}
 }
 
 module.exports = async function handler(req, res) {
@@ -648,6 +663,7 @@ module.exports = async function handler(req, res) {
     const name = safeName(body.name);
 
 
+    if(body.action==='selfBookingNotice')return await selfBookingNotice(req,res,body);
     if(body.action==='scheduleLukas')return await scheduleLukas(req,res,body);
     if(['inspectLukas','activateLukas'].includes(body.action))return await accessLukas(req,res,body);
     if(body.action==='sendClassroomInvitation')return await sendClassroomInvitation(req,res,body);
