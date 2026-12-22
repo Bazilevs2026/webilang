@@ -991,10 +991,36 @@ function refreshGallery(){
  screenDiagnostics(self,peers,subs,shareMap,audioMap);window.classroomLayout?.galleryChanged(peers,!!visibleScreens,ownShare);$('mediaDiagnostic').textContent='Participants: '+participants.length+' · Your camera: '+(self.videoEnabled?'on':'off')+' · Video track: '+(self.videoTrack?.readyState||'none')+' · Mic: '+(self.audioEnabled?'on':'off')+' · Mode: '+String(api.participants?.viewMode||'unknown')+(subscriptionError?' · Subscription error: '+subscriptionError:'')+' · Screen shares: '+screens+(screenSubscriptionError?' · Screen subscription error: '+screenSubscriptionError:'')+' · Remote video subscriptions: '+(subMap?subscribedPeers.length: 'unknown')+(peers.length?' / '+peers.length+' · '+peers.map(p=>{const a=subs.get(p.id)||p;return String(p.name||'Participant').slice(0,28)+': '+String(p.videoEnabled===true||a.videoEnabled===true)+' / '+(a.videoTrack?.readyState||p.videoTrack?.readyState||'no track')+' / '+(tiles.get(String(p.id)+':camera')?.video.videoWidth||0)+'px / '+(tiles.get(String(p.id)+':camera')?.mode||'none');}).join(' | '):'');
 }
 // Viewer-only CC switch. Only consented, caption-enabled rooms receive live transcript events.
-let captionOn=false,captionClient=null,captionHandler=null,captionTimer=0,captionRows=new Map();
-function captionDetach(){if(captionClient&&captionHandler){try{if(typeof captionClient.off==='function')captionClient.off('transcript',captionHandler);else captionClient.removeListener?.('transcript',captionHandler);}catch{}}captionClient=null;captionHandler=null;clearTimeout(captionTimer);captionRows.clear();}
+// The SDK can populate its transcript history even when an event listener misses an update.
+let captionOn=false,captionClient=null,captionHandler=null,captionTimer=0,captionRows=new Map(),captionStarted=0,captionLastReceived=0,captionSeen=new Map();
+function captionDetach(){if(captionClient&&captionHandler){try{if(typeof captionClient.off==='function')captionClient.off('transcript',captionHandler);else captionClient.removeListener?.('transcript',captionHandler);}catch{}}captionClient=null;captionHandler=null;clearInterval(captionTimer);captionTimer=0;captionRows.clear();captionSeen.clear();captionStarted=0;captionLastReceived=0;}
 function captionReset(){captionOn=false;captionDetach();$('wlCaptionPanel').classList.add('hidden');$('wlCaptions').setAttribute('aria-pressed','false');$('wlCaptionText').textContent='';}
-function captionRender(){const now=Date.now();for(const [id,row] of captionRows)if(now-row.at>8000)captionRows.delete(id);const rows=[...captionRows.values()].sort((a,b)=>a.at-b.at).slice(-2);$('wlCaptionText').textContent=rows.length?rows.map(r=>(r.name?r.name+': ':'')+r.text).join('\n'):'Listening for speech…';clearTimeout(captionTimer);if(rows.length)captionTimer=setTimeout(captionRender,Math.max(100,8001-(now-rows[0].at)));}
+function captionAccept(t,history=false){
+ if(!captionOn||!captionClient||typeof t?.transcript!=='string')return;
+ const speech=t.transcript.trim().slice(-600);if(!speech)return;
+ const now=Date.now(),stamp=Number(t.timestamp);
+ // A late viewer should see current speech, not a replay of the lesson.
+ if(history&&(!Number.isFinite(stamp)||stamp<now-8000||stamp>now+30000))return;
+ const id=String(t.peerId||t.userId||t.name||'speaker'),at=Number.isFinite(stamp)&&Math.abs(now-stamp)<30000?Math.min(stamp,now):now;
+ const key=String(t.id||id)+'|'+String(t.timestamp||'')+'|'+speech+'|'+String(t.isPartialTranscript);
+ if(captionSeen.has(key))return;
+ captionSeen.set(key,now);while(captionSeen.size>150)captionSeen.delete(captionSeen.keys().next().value);
+ const last=captionRows.get(id);if(last&&(last.at>at||history&&last.at===at))return;
+ captionRows.set(id,{name:String(t.name||'').slice(0,80),text:speech,at});captionLastReceived=now;
+ while(captionRows.size>6)captionRows.delete(captionRows.keys().next().value);
+}
+function captionRender(){
+ const now=Date.now();for(const [id,row] of captionRows)if(now-row.at>8000)captionRows.delete(id);
+ const rows=[...captionRows.values()].sort((a,b)=>a.at-b.at).slice(-2);
+ const status=captionLastReceived?'Listening for speech…':now-captionStarted>=15000?'No live captions received yet. If people are speaking, live transcription may be unavailable.':'Waiting for live captions…';
+ const value=rows.length?rows.map(r=>(r.name?r.name+': ':'')+r.text).join('\n'):status;
+ if($('wlCaptionText').textContent!==value)$('wlCaptionText').textContent=value;
+}
+function captionPoll(){
+ if(!captionOn||!captionClient||captionClient!==api?.ai||api?.self?.roomState!=='joined')return;
+ try{const rows=captionClient.transcripts;if(Array.isArray(rows))for(const t of rows.slice(-24))captionAccept(t,true);}catch{}
+ captionRender();
+}
 function captionSync(joined){
  $('wlCaptions').classList.toggle('hidden',privateAI||scheduledLukas);
  $('wlCaptions').disabled=!joined;
@@ -1004,11 +1030,9 @@ function captionSync(joined){
  if(!captionRoom){$('wlCaptionText').textContent='Live captions are not enabled for this lesson. The teacher can enable them when creating a classroom.';return;}
  const source=api?.ai;if(typeof source?.on!=='function'){$('wlCaptionText').textContent='Live captions are currently unavailable.';return;}
  if(captionClient===source)return;
- captionDetach();captionClient=source;captionHandler=t=>{
-  if(!captionOn||captionClient!==source||typeof t?.transcript!=='string')return;const text=t.transcript.trim().slice(-600);if(!text)return;
-  const id=String(t.peerId||t.userId||t.name||'speaker');captionRows.set(id,{name:String(t.name||'').slice(0,80),text,at:Date.now()});while(captionRows.size>6)captionRows.delete(captionRows.keys().next().value);captionRender();
- };
- try{source.on('transcript',captionHandler);captionRender();}catch{captionDetach();$('wlCaptionText').textContent='Live captions are currently unavailable.';}
+ captionDetach();captionClient=source;captionStarted=Date.now();
+ captionHandler=t=>{if(captionClient!==source||api?.self?.roomState!=='joined')return;captionAccept(t);captionRender();};
+ try{source.on('transcript',captionHandler);captionPoll();captionTimer=setInterval(captionPoll,1000);}catch{captionDetach();$('wlCaptionText').textContent='Live captions are currently unavailable.';}
 }
 $('wlCaptions').onclick=()=>{captionOn=!captionOn;$('wlCaptions').setAttribute('aria-pressed',String(captionOn));if(!captionOn){captionDetach();$('wlCaptionText').textContent='';}captionSync(api?.self?.roomState==='joined');};
 function applyRecordingConfig(result){recordedRoom=result.recorded===true;recordingMode=result.recordingMode||(recordedRoom?'auto':'off');transcriptEnabled=result.transcript===true;captionRoom=result.captions===true;recordingState='UNKNOWN';recordLastCheck=0;++recordEpoch;}
