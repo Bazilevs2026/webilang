@@ -28,8 +28,8 @@ const getSecret = () => process.env.WEBILANG_RTK_HOST_CODE || '';
 function signature(payloadB64) {
   return crypto.createHmac('sha256', getSecret()).update(payloadB64).digest('base64url');
 }
-function signInvite(meetingId, hostId, mode='off', transcript=false) {
-  const payload = b64u(JSON.stringify({ m: meetingId, e: Math.floor(Date.now() / 1000) + INVITE_SECONDS, ...(hostId?{h:hostId}:{}), ...(mode!=='off'?{r:mode==='auto'?1:2,t:transcript?1:0}:transcript?{t:1}:{}) }));
+function signInvite(meetingId, hostId, mode='off', transcript=false, captionPreset='') {
+  const payload = b64u(JSON.stringify({ m: meetingId, e: Math.floor(Date.now() / 1000) + INVITE_SECONDS, ...(hostId?{h:hostId}:{}), ...(captionPreset?{c:1,cp:captionPreset}:{}), ...(mode!=='off'?{r:mode==='auto'?1:2,t:transcript?1:0}:transcript?{t:1}:{}) }));
   return `${payload}.${signature(payload)}`;
 }
 const ARCHIVE_SECONDS=8*24*60*60;
@@ -541,6 +541,37 @@ async function cfPost(path, body, method='POST') {
 }
 
 
+// Dedicated caption presets are derived from the current host/student presets.
+// Never change the existing presets, so other lessons and non-consenting rooms stay unchanged.
+const CAPTION_PRESET_RE=/^wl_cc_[0-9a-f]{16}$/;
+const captionPresetCache=new Map();
+async function captionPreset(baseName,rows){
+ const base=rows.find(p=>p.name===baseName);
+ if(!base?.id||!base.updated_at)throw Error('Base classroom preset unavailable');
+ const name='wl_cc_'+crypto.createHash('sha256').update(base.id+'|'+base.updated_at).digest('hex').slice(0,16);
+ const existing=rows.find(p=>p.name===name);
+ if(existing?.id){
+  const detail=await cfGet('/presets/'+encodeURIComponent(existing.id));
+  if(detail?.permissions?.transcription_enabled===true)return name;
+  throw Error('Caption preset is not ready');
+ }
+ const detail=await cfGet('/presets/'+encodeURIComponent(base.id));
+ if(!detail?.config||!detail?.permissions||!detail?.ui)throw Error('Incomplete classroom preset');
+ const created=await cfPost('/presets',{name,config:detail.config,permissions:{...detail.permissions,transcription_enabled:true},ui:detail.ui});
+ if(created?.name===name&&created?.permissions?.transcription_enabled===true)return name;
+ if(created?.id){
+  const verified=await cfGet('/presets/'+encodeURIComponent(created.id));
+  if(verified?.name===name&&verified?.permissions?.transcription_enabled===true)return name;
+ }
+ throw Error('Caption preset could not be verified');
+}
+async function classroomCaptionPresets(host,guest){
+ const key=host+'|'+guest,cached=captionPresetCache.get(key);
+ if(cached&&cached.expires>Date.now())return cached.value;
+ const rows=await cfGet('/presets');if(!Array.isArray(rows))throw Error('Unexpected classroom preset response');
+ const [h,g]=await Promise.all([captionPreset(host,rows),host===guest?Promise.resolve(null):captionPreset(guest,rows)]);
+ const value={host:h,guest:g||h};captionPresetCache.set(key,{value,expires:Date.now()+300000});return value;
+}
 const invitationMail = require('../lib/classroom-invite.js');
 const recentInvitationMail = new Map();
 async function sendClassroomInvitation(req,res,body){
@@ -1186,7 +1217,7 @@ module.exports = async function handler(req, res) {
       if(!resume||!inv||resume.o!==teacher.user.id||resume.m!==inv.m||resume.h!==inv.h||resume.i!==crypto.createHash('sha256').update(body.invite).digest('hex')||typeof resume.h!=='string'||! /^[a-zA-Z0-9_-]{1,120}$/.test(resume.h))return res.status(403).json({error:'Classroom recovery link is invalid, expired or belongs to another teacher.'});
       const participant=await cfPost('/meetings/'+encodeURIComponent(resume.m)+'/participants/'+encodeURIComponent(resume.h)+'/token',participantWindow(Math.min(resume.e*1000,Date.now()+PARTICIPANT_SECONDS*1000)));
       if(!participant?.token)throw Error('Cloudflare did not issue a replacement teacher token');
-      return res.status(200).json({authToken:participant.token,invite:body.invite,hostId:resume.h,resume:body.resume,recorded:[1,2].includes(inv.r),recordingMode:inv.r===2?'manual':inv.r===1?'auto':'off',transcript:inv.t===1||(inv.r===1&&inv.t===undefined),...((inv.t===1||[1,2].includes(inv.r))?{archive:signArchive(resume.m,teacher.user.id)}:{})});
+      return res.status(200).json({authToken:participant.token,invite:body.invite,hostId:resume.h,resume:body.resume,recorded:[1,2].includes(inv.r),recordingMode:inv.r===2?'manual':inv.r===1?'auto':'off',transcript:inv.t===1||(inv.r===1&&inv.t===undefined),captions:inv.c===1&&CAPTION_PRESET_RE.test(inv.cp||''),...((inv.t===1||[1,2].includes(inv.r))?{archive:signArchive(resume.m,teacher.user.id)}:{})});
     }
     if (body.action === 'create' || body.action === 'createClassroom') {
       let teacher=null;
@@ -1198,36 +1229,41 @@ module.exports = async function handler(req, res) {
       const topic=String(body.topic||'English conversation').replace(/[<>\x00-\x1f]/g,'').trim().slice(0,120)||'English conversation';
       const mode=body.action==='createClassroom'?( ['auto','manual','off'].includes(body.recordingMode)?body.recordingMode:body.recorded===true?'auto':'off'):'off';
       const recorded=mode!=='off';const transcript=body.action==='createClassroom'&&(body.transcript===true||(recorded&&body.recordingMode===undefined&&body.recorded===true));
-      if((recorded||transcript)&&body.consent!==true)return res.status(400).json({error:'Confirm recording and transcription consent before creating a recorded room.'});
+      const wantsCaptions=body.action==='createClassroom'&&body.captions===true;
+      if((recorded||transcript||wantsCaptions)&&body.consent!==true)return res.status(400).json({error:'Confirm recording and transcription consent before creating this room.'});
+      const normalHost=process.env.CF_RTK_PRESET_HOST||'group_call_host',normalGuest=process.env.CF_RTK_PRESET_GUEST||'group_call_participant';
+      let cc=null;
+      if(wantsCaptions){try{cc=await classroomCaptionPresets(normalHost,normalGuest);}catch(e){console.warn('Live captions unavailable; using unchanged classroom presets:',String(e));}}
       const meeting = await cfPost('/meetings', { title: body.action==='createClassroom'?"Webilang Classroom · "+topic:"Webilang · "+ACTIVITIES[activity], record_on_start:mode==='auto', transcribe_on_end:transcript });
       if (!meeting || typeof meeting.id !== 'string') throw new Error('Cloudflare did not return a meeting ID');
       const participant = await cfPost(`/meetings/${encodeURIComponent(meeting.id)}/participants`, {
         name,
-        preset_name: process.env.CF_RTK_PRESET_HOST || 'group_call_host',
+        preset_name: cc?.host||normalHost,
         custom_participant_id: crypto.randomUUID(),
         token: participantWindow(Date.now() + PARTICIPANT_SECONDS * 1000)
       });
       if (!participant?.token) throw new Error('Cloudflare did not issue a participant token');
       if(body.action==='createClassroom'&&typeof participant.id!=='string')throw Error('Cloudflare did not return the teacher participant ID');
       const hostId=body.action==='createClassroom'?participant.id:null;
-      const invite=signInvite(meeting.id,hostId,mode,transcript);
-      return res.status(200).json({ authToken: participant.token, invite, expiresInHours: 24, ...(hostId?{hostId,resume:signResume(meeting.id,hostId,teacher.user.id,invite),recorded,recordingMode:mode,transcript,...((recorded||transcript)?{archive:signArchive(meeting.id,teacher.user.id)}:{})}:{}) });
+      const invite=signInvite(meeting.id,hostId,mode,transcript,cc?.guest||'');
+      return res.status(200).json({ authToken: participant.token, invite, expiresInHours: 24, ...(hostId?{hostId,resume:signResume(meeting.id,hostId,teacher.user.id,invite),recorded,recordingMode:mode,transcript,captions:!!cc,captionUnavailable:wantsCaptions&&!cc,...((recorded||transcript)?{archive:signArchive(meeting.id,teacher.user.id)}:{})}:{}) });
     }
     if (body.action === 'join') {
       const invitation=verifySigned(body.invite);const meetingId=invitation?.m;
       if (!meetingId) return res.status(403).json({ error: 'This invitation is invalid or has expired. Request a fresh link.' });
-      if(([1,2].includes(invitation.r)||invitation.t===1)&&body.consent!==true)return res.status(403).json({error:'This classroom uses recording and/or transcription. Explicit agreement is required to join.',consentRequired:true});
+      const captions=invitation.c===1&&CAPTION_PRESET_RE.test(invitation.cp||'');
+      if(([1,2].includes(invitation.r)||invitation.t===1||captions)&&body.consent!==true)return res.status(403).json({error:'This classroom uses recording and/or transcription. Explicit agreement is required to join.',consentRequired:true});
       const learner=body.shareLearnerMemory===true?await learnerAccount(req):null;
       if(body.shareLearnerMemory===true&&!learner)return res.status(401).json({error:'Sign in to your Webilang student account, or uncheck student memory to join as a guest.'});
       const participant = await cfPost(`/meetings/${encodeURIComponent(meetingId)}/participants`, {
         name,
-        preset_name: process.env.CF_RTK_PRESET_GUEST || 'group_call_participant',
+        preset_name: captions?invitation.cp:(process.env.CF_RTK_PRESET_GUEST||'group_call_participant'),
         custom_participant_id: crypto.randomUUID(),
         token: participantWindow(Date.now() + PARTICIPANT_SECONDS * 1000)
       });
       if (!participant?.token) throw new Error('Cloudflare did not issue a participant token');
       const learnerClaim=learner&&participant.id?sealLearnerClaim({...learner,m:meetingId,p:participant.id,e:Math.min(invitation.e,Math.floor(Date.now()/1000)+INVITE_SECONDS)}):null;
-      return res.status(200).json({ authToken: participant.token, learnerClaim,hostId: typeof invitation.h==='string'?invitation.h:null,recorded:[1,2].includes(invitation.r),recordingMode:invitation.r===2?'manual':invitation.r===1?'auto':'off',transcript:invitation.t===1||(invitation.r===1&&invitation.t===undefined) });
+      return res.status(200).json({ authToken: participant.token, learnerClaim,hostId: typeof invitation.h==='string'?invitation.h:null,recorded:[1,2].includes(invitation.r),recordingMode:invitation.r===2?'manual':invitation.r===1?'auto':'off',transcript:invitation.t===1||(invitation.r===1&&invitation.t===undefined),captions });
     }
     return res.status(400).json({ error: 'Unknown action' });
   } catch (e) {
