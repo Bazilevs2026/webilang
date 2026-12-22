@@ -19,6 +19,10 @@
   },
   "rewrites": [
     {
+      "source": "/j/:code",
+      "destination": "/api/webilang-rtk?short=:code"
+    },
+    {
       "source": "/join",
       "destination": "/webilang-global/webilang-classroom.html"
     }

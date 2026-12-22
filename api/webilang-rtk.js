@@ -573,6 +573,32 @@ async function classroomCaptionPresets(host,guest){
  const value={host:h,guest:g||h};captionPresetCache.set(key,{value,expires:Date.now()+300000});return value;
 }
 const invitationMail = require('../lib/classroom-invite.js');
+// A short code is a bearer capability, not a room ID. The database only exposes an
+// unexpired matching hash, and the original signed invite is verified on every lookup.
+const SHORT_CODE=/^[A-Za-z0-9_-]{22}$/;
+const shortHash=code=>crypto.createHash('sha256').update(code).digest('hex');
+const shortCodeFor=invite=>Buffer.from(signature('classroom-short-v1:'+invite),'base64url').subarray(0,16).toString('base64url');
+function safeClassroomTopic(topic){return String(topic||'English conversation').replace(/[<>\x00-\x1f\x7f]/g,'').trim().slice(0,120)||'English conversation';}
+async function registerClassroomShort(req,invite,topic,owner){
+ const inv=verifySigned(invite);if(!inv?.h||!owner)return null;
+ const code=shortCodeFor(invite),hash=shortHash(code);
+ try{
+  const response=await fetch(CLASSROOM_AUTH_URL+'/rest/v1/webilang_classroom_short_invites?on_conflict=code_hash',{method:'POST',headers:{apikey:CLASSROOM_AUTH_PUBLIC_KEY,Authorization:req.headers.authorization,'Content-Type':'application/json',Prefer:'resolution=ignore-duplicates,return=minimal','x-webilang-invite-hash':hash},body:JSON.stringify({code_hash:hash,owner_id:owner,invite,topic:safeClassroomTopic(topic),expires_at:new Date(inv.e*1000).toISOString()}),signal:AbortSignal.timeout(4500)});
+  if(response.ok)return code;
+  console.warn('Classroom short link registration:',response.status);
+ }catch(e){console.warn('Classroom short link unavailable:',e.name);}
+ return null;
+}
+async function resolveClassroomShort(req,res){
+ const code=req.query?.short;if(typeof code!=='string'||!SHORT_CODE.test(code)||!getSecret())return res.status(404).send('This classroom invitation is invalid or expired. Ask your teacher for a fresh link.');
+ try{
+  const hash=shortHash(code),response=await fetch(CLASSROOM_AUTH_URL+'/rest/v1/webilang_classroom_short_invites?select=invite,topic,expires_at&code_hash=eq.'+hash+'&limit=1',{headers:{apikey:CLASSROOM_AUTH_PUBLIC_KEY,'x-webilang-invite-hash':hash},signal:AbortSignal.timeout(6000)});
+  if(!response.ok)return res.status(503).send('Classroom invitations are temporarily unavailable. Please try again or ask your teacher for the original link.');
+  const rows=await response.json(),row=Array.isArray(rows)?rows[0]:null;
+  if(!row||!verifySigned(row.invite)||Date.parse(row.expires_at)<=Date.now())return res.status(404).send('This classroom invitation is invalid or expired. Ask your teacher for a fresh link.');
+  return res.redirect(302,invitationMail.link('',row.invite,safeClassroomTopic(row.topic)));
+ }catch(e){return res.status(503).send('Classroom invitations are temporarily unavailable. Please try again.');}
+}
 const recentInvitationMail = new Map();
 async function sendClassroomInvitation(req,res,body){
  const teacher=await classroomTeacher(req);
@@ -587,7 +613,8 @@ async function sendClassroomInvitation(req,res,body){
  if(!/^[a-z0-9-]+\.vercel\.app$/i.test(domain))return res.status(503).json({error:'Invalid classroom URL configuration.'});
  const topic=String(body.topic||'English conversation').replace(/[<>\x00-\x1f\x7f]/g,'').trim().slice(0,120)||'English conversation';
  const lukas=body.lukas===true;
- const link=invitationMail.link('https://'+domain,body.invite,topic);
+ const shortCode=await registerClassroomShort(req,body.invite,topic,teacher.user.id);
+ const link=invitationMail.shortLink('https://'+domain,shortCode)||invitationMail.link('https://'+domain,body.invite,topic);
  const now=Date.now();
  for(const [k,v] of recentInvitationMail)if(now-v>60000)recentInvitationMail.delete(k);
  const key=teacher.user.id+':'+inv.m+':'+email.toLowerCase();
@@ -677,6 +704,7 @@ module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  if(req.method==='GET'&&req.query?.short!==undefined)return await resolveClassroomShort(req,res);
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'POST required' });
@@ -1217,7 +1245,8 @@ module.exports = async function handler(req, res) {
       if(!resume||!inv||resume.o!==teacher.user.id||resume.m!==inv.m||resume.h!==inv.h||resume.i!==crypto.createHash('sha256').update(body.invite).digest('hex')||typeof resume.h!=='string'||! /^[a-zA-Z0-9_-]{1,120}$/.test(resume.h))return res.status(403).json({error:'Classroom recovery link is invalid, expired or belongs to another teacher.'});
       const participant=await cfPost('/meetings/'+encodeURIComponent(resume.m)+'/participants/'+encodeURIComponent(resume.h)+'/token',participantWindow(Math.min(resume.e*1000,Date.now()+PARTICIPANT_SECONDS*1000)));
       if(!participant?.token)throw Error('Cloudflare did not issue a replacement teacher token');
-      return res.status(200).json({authToken:participant.token,invite:body.invite,hostId:resume.h,resume:body.resume,recorded:[1,2].includes(inv.r),recordingMode:inv.r===2?'manual':inv.r===1?'auto':'off',transcript:inv.t===1||(inv.r===1&&inv.t===undefined),captions:inv.c===1&&CAPTION_PRESET_RE.test(inv.cp||''),...((inv.t===1||[1,2].includes(inv.r))?{archive:signArchive(resume.m,teacher.user.id)}:{})});
+      const shortCode=await registerClassroomShort(req,body.invite,body.topic,teacher.user.id);
+      return res.status(200).json({authToken:participant.token,invite:body.invite,shortCode,hostId:resume.h,resume:body.resume,recorded:[1,2].includes(inv.r),recordingMode:inv.r===2?'manual':inv.r===1?'auto':'off',transcript:inv.t===1||(inv.r===1&&inv.t===undefined),captions:inv.c===1&&CAPTION_PRESET_RE.test(inv.cp||''),...((inv.t===1||[1,2].includes(inv.r))?{archive:signArchive(resume.m,teacher.user.id)}:{})});
     }
     if (body.action === 'create' || body.action === 'createClassroom') {
       let teacher=null;
@@ -1246,7 +1275,8 @@ module.exports = async function handler(req, res) {
       if(body.action==='createClassroom'&&typeof participant.id!=='string')throw Error('Cloudflare did not return the teacher participant ID');
       const hostId=body.action==='createClassroom'?participant.id:null;
       const invite=signInvite(meeting.id,hostId,mode,transcript,cc?.guest||'');
-      return res.status(200).json({ authToken: participant.token, invite, expiresInHours: 24, ...(hostId?{hostId,resume:signResume(meeting.id,hostId,teacher.user.id,invite),recorded,recordingMode:mode,transcript,captions:!!cc,captionUnavailable:wantsCaptions&&!cc,...((recorded||transcript)?{archive:signArchive(meeting.id,teacher.user.id)}:{})}:{}) });
+      const shortCode=hostId?await registerClassroomShort(req,invite,topic,teacher.user.id):null;
+      return res.status(200).json({ authToken: participant.token, invite, shortCode, expiresInHours: 24, ...(hostId?{hostId,resume:signResume(meeting.id,hostId,teacher.user.id,invite),recorded,recordingMode:mode,transcript,captions:!!cc,captionUnavailable:wantsCaptions&&!cc,...((recorded||transcript)?{archive:signArchive(meeting.id,teacher.user.id)}:{})}:{}) });
     }
     if (body.action === 'join') {
       const invitation=verifySigned(body.invite);const meetingId=invitation?.m;
