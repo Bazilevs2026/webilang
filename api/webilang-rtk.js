@@ -29,7 +29,7 @@ function signature(payloadB64) {
   return crypto.createHmac('sha256', getSecret()).update(payloadB64).digest('base64url');
 }
 function signInvite(meetingId, hostId, mode='off', transcript=false, captionPreset='') {
-  const payload = b64u(JSON.stringify({ m: meetingId, e: Math.floor(Date.now() / 1000) + INVITE_SECONDS, ...(hostId?{h:hostId}:{}), ...(captionPreset?{c:1,cp:captionPreset}:{}), ...(mode!=='off'?{r:mode==='auto'?1:2,t:transcript?1:0}:transcript?{t:1}:{}) }));
+  const payload = b64u(JSON.stringify({ m: meetingId, e: Math.floor(Date.now() / 1000) + INVITE_SECONDS, ...(hostId?{h:hostId}:{}), ...(captionPreset==='tutor'?{c:2}:captionPreset?{c:1,cp:captionPreset}:{}), ...(mode!=='off'?{r:mode==='auto'?1:2,t:transcript?1:0}:transcript?{t:1}:{}) }));
   return `${payload}.${signature(payload)}`;
 }
 const ARCHIVE_SECONDS=8*24*60*60;
@@ -881,6 +881,7 @@ module.exports = async function handler(req, res) {
       }
       if(!process.env.OPENAI_API_KEY)return res.status(503).json({error:'AI service is not configured.'});
       if(body.action==='kostyaTranscribe'){
+        if(body.liveCaptions===true&&(!roomOwner||inv.c!==2))return res.status(403).json({error:'Live caption consent for this classroom is required.'});
         if(body.consent!==true)return res.status(403).json({error:'Inform everyone and obtain their agreement before sending a clip.'});
         const audio=body.audio,mime=String(body.mime||'');
         if(typeof audio!=='string'||audio.length>1800000||!/^[A-Za-z0-9+/=]+$/.test(audio)||!/^audio\/(webm|mp4|ogg)(;.*)?$/i.test(mime))return res.status(400).json({error:'Invalid audio clip.'});
@@ -1246,7 +1247,7 @@ module.exports = async function handler(req, res) {
       const participant=await cfPost('/meetings/'+encodeURIComponent(resume.m)+'/participants/'+encodeURIComponent(resume.h)+'/token',participantWindow(Math.min(resume.e*1000,Date.now()+PARTICIPANT_SECONDS*1000)));
       if(!participant?.token)throw Error('Cloudflare did not issue a replacement teacher token');
       const shortCode=await registerClassroomShort(req,body.invite,body.topic,teacher.user.id);
-      return res.status(200).json({authToken:participant.token,invite:body.invite,shortCode,hostId:resume.h,resume:body.resume,recorded:[1,2].includes(inv.r),recordingMode:inv.r===2?'manual':inv.r===1?'auto':'off',transcript:inv.t===1||(inv.r===1&&inv.t===undefined),captions:inv.c===1&&CAPTION_PRESET_RE.test(inv.cp||''),...((inv.t===1||[1,2].includes(inv.r))?{archive:signArchive(resume.m,teacher.user.id)}:{})});
+      return res.status(200).json({authToken:participant.token,invite:body.invite,shortCode,hostId:resume.h,resume:body.resume,recorded:[1,2].includes(inv.r),recordingMode:inv.r===2?'manual':inv.r===1?'auto':'off',transcript:inv.t===1||(inv.r===1&&inv.t===undefined),captions:inv.c===2||inv.c===1&&CAPTION_PRESET_RE.test(inv.cp||''),captionEngine:inv.c===2?'tutor':'native',...((inv.t===1||[1,2].includes(inv.r))?{archive:signArchive(resume.m,teacher.user.id)}:{})});
     }
     if (body.action === 'create' || body.action === 'createClassroom') {
       let teacher=null;
@@ -1261,8 +1262,9 @@ module.exports = async function handler(req, res) {
       const wantsCaptions=body.action==='createClassroom'&&body.captions===true;
       if((recorded||transcript||wantsCaptions)&&body.consent!==true)return res.status(400).json({error:'Confirm recording and transcription consent before creating this room.'});
       const normalHost=process.env.CF_RTK_PRESET_HOST||'group_call_host',normalGuest=process.env.CF_RTK_PRESET_GUEST||'group_call_participant';
-      let cc=null;
-      if(wantsCaptions){try{cc=await classroomCaptionPresets(normalHost,normalGuest);}catch(e){console.warn('Live captions unavailable; using unchanged classroom presets:',String(e));}}
+      let cc=null;const tutorCC=wantsCaptions&&body.captionEngine==='tutor';
+      if(tutorCC&&!process.env.OPENAI_API_KEY)return res.status(503).json({error:'Live caption speech recognition is not configured.'});
+      if(wantsCaptions&&!tutorCC){try{cc=await classroomCaptionPresets(normalHost,normalGuest);}catch(e){console.warn('Live captions unavailable; using unchanged classroom presets:',String(e));}}
       const meeting = await cfPost('/meetings', { title: body.action==='createClassroom'?"Webilang Classroom · "+topic:"Webilang · "+ACTIVITIES[activity], record_on_start:mode==='auto', transcribe_on_end:transcript });
       if (!meeting || typeof meeting.id !== 'string') throw new Error('Cloudflare did not return a meeting ID');
       const participant = await cfPost(`/meetings/${encodeURIComponent(meeting.id)}/participants`, {
@@ -1274,26 +1276,26 @@ module.exports = async function handler(req, res) {
       if (!participant?.token) throw new Error('Cloudflare did not issue a participant token');
       if(body.action==='createClassroom'&&typeof participant.id!=='string')throw Error('Cloudflare did not return the teacher participant ID');
       const hostId=body.action==='createClassroom'?participant.id:null;
-      const invite=signInvite(meeting.id,hostId,mode,transcript,cc?.guest||'');
+      const invite=signInvite(meeting.id,hostId,mode,transcript,tutorCC?'tutor':cc?.guest||'');
       const shortCode=hostId?await registerClassroomShort(req,invite,topic,teacher.user.id):null;
-      return res.status(200).json({ authToken: participant.token, invite, shortCode, expiresInHours: 24, ...(hostId?{hostId,resume:signResume(meeting.id,hostId,teacher.user.id,invite),recorded,recordingMode:mode,transcript,captions:!!cc,captionUnavailable:wantsCaptions&&!cc,...((recorded||transcript)?{archive:signArchive(meeting.id,teacher.user.id)}:{})}:{}) });
+      return res.status(200).json({ authToken: participant.token, invite, shortCode, expiresInHours: 24, ...(hostId?{hostId,resume:signResume(meeting.id,hostId,teacher.user.id,invite),recorded,recordingMode:mode,transcript,captions:tutorCC||!!cc,captionEngine:tutorCC?'tutor':'native',captionUnavailable:wantsCaptions&&!tutorCC&&!cc,...((recorded||transcript)?{archive:signArchive(meeting.id,teacher.user.id)}:{})}:{}) });
     }
     if (body.action === 'join') {
       const invitation=verifySigned(body.invite);const meetingId=invitation?.m;
       if (!meetingId) return res.status(403).json({ error: 'This invitation is invalid or has expired. Request a fresh link.' });
-      const captions=invitation.c===1&&CAPTION_PRESET_RE.test(invitation.cp||'');
+      const nativeCaptions=invitation.c===1&&CAPTION_PRESET_RE.test(invitation.cp||''),captions=invitation.c===2||nativeCaptions;
       if(([1,2].includes(invitation.r)||invitation.t===1||captions)&&body.consent!==true)return res.status(403).json({error:'This classroom uses recording and/or transcription. Explicit agreement is required to join.',consentRequired:true});
       const learner=body.shareLearnerMemory===true?await learnerAccount(req):null;
       if(body.shareLearnerMemory===true&&!learner)return res.status(401).json({error:'Sign in to your Webilang student account, or uncheck student memory to join as a guest.'});
       const participant = await cfPost(`/meetings/${encodeURIComponent(meetingId)}/participants`, {
         name,
-        preset_name: captions?invitation.cp:(process.env.CF_RTK_PRESET_GUEST||'group_call_participant'),
+        preset_name: nativeCaptions?invitation.cp:(process.env.CF_RTK_PRESET_GUEST||'group_call_participant'),
         custom_participant_id: crypto.randomUUID(),
         token: participantWindow(Date.now() + PARTICIPANT_SECONDS * 1000)
       });
       if (!participant?.token) throw new Error('Cloudflare did not issue a participant token');
       const learnerClaim=learner&&participant.id?sealLearnerClaim({...learner,m:meetingId,p:participant.id,e:Math.min(invitation.e,Math.floor(Date.now()/1000)+INVITE_SECONDS)}):null;
-      return res.status(200).json({ authToken: participant.token, learnerClaim,hostId: typeof invitation.h==='string'?invitation.h:null,recorded:[1,2].includes(invitation.r),recordingMode:invitation.r===2?'manual':invitation.r===1?'auto':'off',transcript:invitation.t===1||(invitation.r===1&&invitation.t===undefined),captions });
+      return res.status(200).json({ authToken: participant.token, learnerClaim,hostId: typeof invitation.h==='string'?invitation.h:null,recorded:[1,2].includes(invitation.r),recordingMode:invitation.r===2?'manual':invitation.r===1?'auto':'off',transcript:invitation.t===1||(invitation.r===1&&invitation.t===undefined),captions,captionEngine:invitation.c===2?'tutor':'native' });
     }
     return res.status(400).json({ error: 'Unknown action' });
   } catch (e) {
