@@ -5685,12 +5685,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
     <div>
       <div class="rp2Eyebrow">AI ROLEPLAY · A2</div>
       <h2>Choose your scenario</h2>
-      <p>Short real conversations: up to 15 turns each. AI replies stay simple and under 15 words.</p>
+      <p>Live video interviews in simple English, up to 5 minutes each.</p>
     </div>
     <button type="button" id="wlResetRoleplay" class="wlResetRoleplayBtn">↺ Reset Roleplay</button>
      <div class="rp2HeroBadges">
-      <span>🎙 Speak or type</span>
-      <span>15 turns max</span>
+      <span>🎙 Speak live</span>
+      <span>5 minutes max</span>
       <span>Grammar feedback → My Grammar Stock</span>
     </div>
   </div>
@@ -5703,7 +5703,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
         <h3>🎮 Interview a Game Creator</h3>
         <p>Choose a game you love. Interview an AI simulation of its creator or development team.</p>
         <div class="rp2MiniRules">
-          <span>✓ You start</span><span>✓ A2 English</span><span>✓ 15 turns max</span>
+          <span>✓ You start</span><span>✓ A2 English</span><span>✓ 5 minutes max</span>
         </div>
         <label class="rp2FieldLabel" for="rp2GameInput">Your favourite game</label>
         <input class="rp2TextField" id="rp2GameInput" type="text" maxlength="80" placeholder="e.g. Minecraft">
@@ -5723,7 +5723,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 <div class="wlPrepActions"><button type="button" id="wlPrepCheck">✨ Check my English with AI</button><button type="button" id="wlPrepSave">✓ Save my questions</button><span id="wlPrepState" role="status"></span></div>
 <div id="wlPrepFeedback" class="wlPrepFeedback" aria-live="polite" hidden></div>
 <p class="wlPrepNote">AI checks grammar and clarity, not how imaginative your question is. Your original questions stay unchanged until you choose to use a suggestion.</p>
-</section></details><button class="rp2StartBtn creator" id="rp2StartCreator" type="button">🎙️ Start Voice Interview →</button><p class="wlInterviewModeHint">Speak at your own pace. No video call.</p><button type="button" class="wlTavusButton" id="wlTavusCreatorStart">🎥 Start Live Video Interview →</button><p class="wlInterviewModeHint">Talk to an AI avatar in real time · up to 5 minutes.</p>
+</section></details><button type="button" class="wlTavusButton" id="wlTavusCreatorStart">🎥 Start Live Video Interview →</button><p class="wlInterviewModeHint">Talk to an AI avatar in real time · up to 5 minutes.</p>
         <div class="rp2CardStatus" id="rp2CreatorStatus"></div>
       </div>
     </article>
@@ -5761,7 +5761,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 <div class="wlPrepActions"><button type="button" id="wlBabySave">✓ Save my interview notes</button><button type="button" id="wlBabyCheck">✨ Check my English with AI</button><span id="wlBabyState" role="status"></span></div>
 <div id="wlBabyFeedback" class="wlBabyFeedback" hidden aria-live="polite"></div><p class="wlPrepNote">These are ideas, not answers to memorize. The employer may ask something unexpected.</p>
 </section></details>
-        <button class="rp2StartBtn employer" id="rp2StartEmployer" type="button">🎙️ Start Voice Interview →</button><p class="wlInterviewModeHint">Speak at your own pace. No video call.</p><button type="button" class="wlTavusButton" id="wlTavusEmployerStart">🎥 Start Live Video Interview →</button><p class="wlInterviewModeHint">Talk to an AI avatar in real time · up to 5 minutes.</p>
+        <button type="button" class="wlTavusButton" id="wlTavusEmployerStart">🎥 Start Live Video Interview →</button><p class="wlInterviewModeHint">Talk to an AI avatar in real time · up to 5 minutes.</p>
       </div>
     </article>
   </div>
@@ -13644,7 +13644,7 @@ if(storyResetButton){
   'use strict';
   const $=s=>document.querySelector(s), MAX=15;
   const chooser=$("#rp2Chooser"), session=$("#rp2Session"), gameInput=$("#rp2GameInput"), creatorStatus=$("#rp2CreatorStatus");
-  const startCreator=$("#rp2StartCreator"), startEmployer=$("#rp2StartEmployer"), back=$("#rp2Back");
+  const back=$("#rp2Back");
   const log=$("#rp2Log"), status=$("#rp2Status"), title=$("#rp2SessionTitle"), meta=$("#rp2SessionMeta"), mission=$("#rp2Mission");
   const agentImage=$("#rp2AgentImage"), agentName=$("#rp2AgentName"), agentRole=$("#rp2AgentRole");
   const studentCounter=$("#rp2StudentCounter"), agentCounter=$("#rp2AgentCounter");
@@ -13858,7 +13858,6 @@ if(storyResetButton){
     chooser.hidden=false;session.hidden=true;feedbackBox.hidden=true;typed.value="";
   }
 
-  startCreator.addEventListener("click",()=>startSession("creator"));startEmployer.addEventListener("click",()=>startSession("employer"));
   back.addEventListener("click",backToChooser);recordBtn.addEventListener("click",startRecording);stopBtn.addEventListener("click",stopRecording);
   replayBtn.addEventListener("click",()=>{if(lastAgentText&&!busy)speakAgent(lastAgentText);});finishBtn.addEventListener("click",getFeedback);
   openGrammar.addEventListener("click",()=>window.WebilangGrammarStock?.open?.());
@@ -14828,7 +14827,7 @@ check?.addEventListener('click',async()=>{
 document.getElementById('wlLiveEdit')?.addEventListener('click',()=>{
  document.getElementById('wlQuestionPrep')?.scrollIntoView({behavior:'smooth',block:'center'});fields[0].focus();
 });
-['wlTavusCreatorStart','rp2StartCreator'].forEach(id=>document.getElementById(id)?.addEventListener('click',persist,{capture:true}));
+document.getElementById('wlTavusCreatorStart')?.addEventListener('click',persist,{capture:true});
 show();
 })();
 </script><style id="wl-babysitter-style">
@@ -14871,8 +14870,6 @@ if(!n.ideas.length&&!n.phrases.length){noteBox.textContent="You can ask Alex abo
 }
 $("wlTavusEmployerStart")?.addEventListener("click",()=>setLive(true),true);
 $("wlTavusCreatorStart")?.addEventListener("click",()=>setLive(false),true);
-$("rp2StartEmployer")?.addEventListener("click",()=>{save();setLive(true)},true);
-$("rp2StartCreator")?.addEventListener("click",()=>setLive(false),true);
 })();
 </script><dialog id="babyHelpDialog" class="babyHelpDialog" aria-labelledby="babyHelpHeading">
 <div class="babyHelpInner">
