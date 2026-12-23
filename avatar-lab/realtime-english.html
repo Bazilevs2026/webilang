@@ -962,11 +962,11 @@ if(interviewMode||russianInterview||genderInterview){
 setAvatarCopy();
 changeAvatar();
 if(teacherMode)wlPageObserver=observeLessonPage(view=>{wlPageView=view;if(wlQwenReady&&!wlTurnInProgress)wlSendTeacherContext();});
-// Standalone studio remains unchanged. Embedded Ask Kostya defaults to classic and exposes the optional pilot only to administrators.
+// Standalone studio remains unchanged. Embedded Ask Kostya starts realistic for guests and signed-in learners; standalone studio remains restricted.
 if(teacherMode&&(interviewParams.get('studio')==='1'||window.parent!==window)){
  const compact=interviewParams.get('studio')!=='1';
  if(!compact)document.body.classList.add('kostya-studio');else rtStart.disabled=true;
- (async()=>{const studio=import('./kostya-studio-view.js?v=16');studio.catch(()=>{});let adminModule=null;if(compact){const m=await import('./live-anam-session.js?v=6');if(!await m.isAnamAdmin())return;adminModule=m;void m.preloadAnamSDK().catch(()=>{});}
+ (async()=>{const studio=import('./kostya-studio-view.js?v=17');studio.catch(()=>{});let adminModule=null;if(compact){const m=await import('./live-anam-session.js?v=7');adminModule=m;void m.preloadAnamSDK().catch(()=>{});}
  const {installKostyaStudio}=await studio;
  if(compact&&rtcBusy)return;
  if(compact)document.body.classList.add('ask-kostya-realistic');rtEnableSound.textContent=interviewScenario==='russian_kostya_teacher'?'Включить звук':'Enable sound';wlUpdateSoundRecovery('disconnected');
