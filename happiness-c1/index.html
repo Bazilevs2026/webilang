@@ -99,7 +99,8 @@ $('showChaz').onclick=()=>chazShow(true);$('chazClose').onclick=()=>{$('chazWind
 let kd=null;const kh=$('chazDrag'),kw=$('chazWindow');kh.addEventListener('pointerdown',e=>{if(e.target.closest('button')||e.button!==0||innerWidth<681)return;const r=kw.getBoundingClientRect();kd={x:e.clientX,y:e.clientY,l:r.left,t:r.top};kh.setPointerCapture(e.pointerId)});kh.addEventListener('pointermove',e=>{if(!kd)return;kw.style.left=Math.max(0,Math.min(innerWidth-kw.offsetWidth,kd.l+e.clientX-kd.x))+'px';kw.style.top=Math.max(0,Math.min(innerHeight-kw.offsetHeight,kd.t+e.clientY-kd.y))+'px';kw.style.right='auto';kw.style.bottom='auto'});kh.addEventListener('pointerup',()=>kd=null);kh.addEventListener('pointercancel',()=>kd=null);
 window.chazPlayback=()=>({requested:chazRequested,active:chazTalking,visible:!kw.hidden&&!$('chazBody').hidden,level:playingAudio&&qwenPlaying?.envelope?(qwenPlaying.envelope[Math.floor(playingAudio.currentTime*25)]||0):null});
 
-restore();showPrompt();go(state.tab);
+// Always enter the module at Read; restore saved answers and feedback independently of navigation.
+restore();showPrompt();go('read');
 </script><script type="module">
 const get=id=>document.getElementById(id);let THREE,GLTFLoader,VRMLoaderPlugin,VRMUtils,renderer,scene,camera,loader,vrm,initializing=null,loading=false,request=0;
 const host=get('chazStage'),placeholder=get('chazPlaceholder');
