@@ -15,6 +15,19 @@ const character=new THREE.Group();scene.add(character);
 const modelMode=document.querySelector("#modelMode"),vrmOptions=document.querySelector("#vrmOptions"),vrmFile=document.querySelector("#vrmFile");
 const avatarVoice=document.querySelector('#avatarVoice');
 const avatarProfiles={nova:{name:'Nova',file:'./models/nova.vrm',voice:'female'},chaz:{name:'Chaz',file:'./models/chaz.vrm',voice:'male'}};
+// Jobs roleplay embeds have a fixed identity; the standalone Avatar Lab is unchanged.
+const jobsAvatarParam=new URLSearchParams(location.search).get('jobsAvatar');
+const jobsAvatar=['nova','chaz'].includes(jobsAvatarParam)?jobsAvatarParam:null;
+let jobsModelNotice=null;
+if(jobsAvatar){
+ modelMode.value=jobsAvatar;modelMode.disabled=true;vrmFile.disabled=true;
+ character.visible=false;
+ jobsModelNotice=document.createElement('div');
+ jobsModelNotice.setAttribute('role','status');
+ jobsModelNotice.style.cssText='position:absolute;z-index:2;bottom:12px;left:12px;right:12px;text-align:center;padding:8px;border-radius:8px;color:#243d50;background:#fffffff0;font-size:13px;pointer-events:none';
+ jobsModelNotice.textContent='Loading '+avatarProfiles[jobsAvatar].name+'…';
+ host.parentElement.append(jobsModelNotice);
+}
 let avatarRequest=0;
 const avatarName=()=>avatarProfiles[modelMode.value]?.name||'Avatar';
 function setAvatarCopy(){
@@ -25,6 +38,7 @@ function setAvatarCopy(){
 function changeAvatar(){
  if(handsRunning){handsEnd.click();}
  conversation=[];chatHistory.replaceChildren();
+ if(jobsAvatar)modelMode.value=jobsAvatar;
  const choice=modelMode.value,profile=avatarProfiles[choice];
  if(!profile){++avatarRequest;useMode();return;}
  avatarVoice.value=profile.voice;
@@ -32,7 +46,7 @@ function changeAvatar(){
  loadVrm(profile.file,profile.name,++avatarRequest);
 }
 
-function useMode(){const custom=modelMode.value!=="prototype";vrmOptions.hidden=!custom;character.visible=!custom;if(currentVrm)currentVrm.scene.visible=custom;if(custom&&currentVrm){framePortrait(currentVrm)}else if(!custom){camera.position.copy(defaultCamera.position);camera.lookAt(defaultCamera.target)}status.textContent=custom?(currentVrm?avatarName()+" ready. Test Speak and Blink.":"Loading "+avatarName()+" …"):"Original prototype ready."}
+function useMode(){if(jobsAvatar)modelMode.value=jobsAvatar;const custom=modelMode.value!=="prototype";vrmOptions.hidden=!custom;character.visible=!custom;if(currentVrm)currentVrm.scene.visible=custom;if(custom&&currentVrm){framePortrait(currentVrm)}else if(!custom){camera.position.copy(defaultCamera.position);camera.lookAt(defaultCamera.target)}status.textContent=custom?(currentVrm?avatarName()+" ready. Test Speak and Blink.":"Loading "+avatarName()+" …"):"Original prototype ready."}
 modelMode.onchange=changeAvatar;
 function ell(parent,mat,x,y,z,sx,sy,sz){let m=new THREE.Mesh(new THREE.SphereGeometry(1,40,24),mat);m.position.set(x,y,z);m.scale.set(sx,sy,sz);parent.add(m);return m}
 ell(character,shirt,0,-.95,0,.95,1,.55);ell(character,skin,0,-.27,.09,.20,.30,.20);ell(character,hair,0,.67,-.17,.66,.93,.45);const face=ell(character,skin,0,.68,.14,.58,.76,.46);ell(character,hair,-.45,.95,.40,.19,.62,.19);ell(character,hair,.45,.95,.39,.19,.62,.19);ell(character,hair,0,1.34,.37,.53,.18,.32);
@@ -86,7 +100,9 @@ function poseVrm(vrm){
   }
 }
 async function loadVrm(url,label,request=++avatarRequest){
+  if(jobsAvatar&&url!==avatarProfiles[jobsAvatar].file)return;
   modelLoading=true;status.textContent='Loading '+label+'…';
+  if(jobsModelNotice){jobsModelNotice.hidden=false;jobsModelNotice.textContent='Loading '+label+'…';}
   try{
     const response=await fetch(url,{cache:'no-store'});
     if(!response.ok)throw new Error('HTTP '+response.status+' ('+url+'). Verify the filename and folder on GitHub.');
@@ -101,7 +117,8 @@ async function loadVrm(url,label,request=++avatarRequest){
     if(currentVrm){scene.remove(currentVrm.scene);VRMUtils.deepDispose(currentVrm.scene)}
     currentVrm=next;scene.add(next.scene);useMode();
     status.textContent=label+' loaded. Try Speak and Blink.';
-  }catch(err){if(request===avatarRequest){const msg=err?.message||String(err);status.textContent='Could not load '+label+': '+msg+' — check that the model file exists in avatar-lab/models on GitHub.'; console.error('[Avatar Lab] Model load failed:',url,err); if(!currentVrm){character.visible=false;} }}
+    if(jobsModelNotice)jobsModelNotice.hidden=true;
+  }catch(err){if(request===avatarRequest){const msg=err?.message||String(err);status.textContent='Could not load '+label+': '+msg+' — check that the model file exists in avatar-lab/models on GitHub.'; console.error('[Avatar Lab] Model load failed:',url,err); if(!currentVrm){character.visible=false;} if(jobsModelNotice){jobsModelNotice.hidden=false;jobsModelNotice.textContent=label+' could not load. You can continue the interview by voice.';} }}
   finally{if(request===avatarRequest)modelLoading=false}
 }
 vrmFile.addEventListener('change',async()=>{

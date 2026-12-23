@@ -18,9 +18,7 @@ try{
  let st=d.getElementById('jvsPortraitOnly');
  if(!st){st=d.createElement('style');st.id='jvsPortraitOnly';d.head.append(st)}
  st.textContent='html,body{width:100%!important;height:100%!important;margin:0!important;overflow:hidden!important;background:#e5eee9!important}.wrap{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;padding:0!important;margin:0!important;overflow:hidden!important}.wrap>header,.wrap>h1,.wrap>p,.wrap>footer{display:none!important}.layout{position:absolute!important;inset:0!important;display:block!important;margin:0!important;padding:0!important;width:100%!important;height:100%!important}.layout>.panel{position:absolute!important;left:-5000px!important;top:0!important;visibility:hidden!important}.layout>.stage{position:absolute!important;inset:0!important;display:block!important;width:100%!important;height:100%!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;border-radius:0!important;background:#e5eee9!important}.stageTag{display:none!important}#scene{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}';
- const sel=d.getElementById('modelMode');
- const want=($('jvrRoleLabel')?.textContent||'').toLowerCase().includes('you hire')?'chaz':'nova';
- if(sel&&sel.value!==want){sel.value=want;sel.dispatchEvent(new Event('change',{bubbles:true}))}
+ const want=new URL(avatar.src,location.href).searchParams.get('jobsAvatar')==='chaz'?'chaz':'nova';
  const camera=d.getElementById('cameraMode');if(camera&&camera.value!=='close'){camera.value='close';camera.dispatchEvent(new Event('change',{bubbles:true}))}
  // Use the same realistic settings as the Video Games roleplays:
  // Nova interviews from a welcoming office/home environment, Chaz applies from a game studio.
@@ -112,11 +110,12 @@ const imagePreview=document.createElement('div');imagePreview.className='jvs-ori
     const portrait=document.createElement('iframe');
    portrait.className='jvs-character-preview';
    portrait.title=applicant?'Nova · Hiring Manager':'Chaz · Job Candidate';
-   portrait.src='/avatar-lab/realtime-english.html?pilot='+(applicant?'job':'creator')+'&cover=1';
+   portrait.src='/avatar-lab/index.html?jobsAvatar='+(applicant?'nova':'chaz');
    portrait.loading='lazy';portrait.tabIndex=-1;portrait.setAttribute('aria-hidden','true');
    portrait.addEventListener('load',()=>{
      try{const d=portrait.contentDocument;if(!d)return;const st=d.createElement('style');
      st.textContent='html,body,.wrap,.layout{width:100%!important;height:100%!important;margin:0!important;padding:0!important;max-width:none!important;overflow:hidden!important;background:transparent!important}.wrap{position:absolute!important;inset:0!important}.layout{position:absolute!important;inset:0!important;display:block!important}.layout>.panel,.stageTag,header,h1,footer{display:none!important}.layout>.stage{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;min-height:0!important;border-radius:0!important;overflow:hidden!important}#scene,#scene canvas{width:100%!important;height:100%!important}';d.head.append(st);
+     const stage=d.querySelector('.layout>.stage');if(stage){stage.style.background='url(/avatar-lab/backgrounds/'+(applicant?'family-home.jpg':'game-studio.jpg')+') center/cover';}
      const cam=d.getElementById('cameraMode');if(cam){cam.value='close';cam.dispatchEvent(new Event('change',{bubbles:true}))}
      }catch(e){console.warn('Portrait cover setup unavailable',e)}
    });
