@@ -191,7 +191,7 @@ nav.tabs .tab{min-width:0;white-space:nowrap;padding:10px 3px;text-align:center;
 ATLAS may handle …, provided that …
 The school's success should be evaluated by …" rows="6"></textarea>
 <h3>AI feedback · Your speaking performance</h3>
-<p class="muted small">After the call, request the Tavus transcript and review what the system captured. AI will assess <strong>task achievement, argumentation, interaction, grammar and vocabulary</strong> based on the language actually supplied. If the automatic transcript is unavailable, you can enter your own words, but this will be marked as <em>self-reported evidence</em>. The written reflection is not included in the speaking score.</p>
+<p class="muted small">After the call, select Get AI speaking feedback. Webilang will retrieve the transcript automatically. AI will assess <strong>task achievement, argumentation, interaction, grammar and vocabulary</strong> based on the language actually supplied. If the automatic transcript is unavailable, you can enter your own words, but this will be marked as <em>self-reported evidence</em>. The written reflection is not included in the speaking score.</p>
 <div class="atlas-actions"><button class="btn" id="atlas-transcript" type="button" disabled>↻ Retrieve speaking transcript</button><button class="btn primary" id="atlas-feedback" type="button" disabled>✦ Get AI speaking feedback</button></div>
 <div id="atlas-dialogue-panel" class="atlas-dialogue-panel" hidden>
 <div class="atlas-dialogue-heading"><div><h3>Complete conversation · ATLAS and you</h3><p class="muted small">Your turns are highlighted in blue. ATLAS's questions appear in grey, in their original order.</p></div><button class="btn" type="button" id="atlas-copy-dialogue">Copy full dialogue</button></div>
@@ -398,7 +398,7 @@ async function closeCall(reason='manual'){
  } finally {
    completed=old;transcriptButton.disabled=false;feedbackButton.disabled=false;
    start.disabled=false;busy=false;clock(300);
-   feedbackSay('Your spoken transcript may need a short processing interval before it becomes available.');
+   feedbackSay('Select Get AI speaking feedback. Webilang will wait for your transcript automatically.');
  }
 }
 start.addEventListener('click',async()=>{
@@ -488,13 +488,27 @@ saveStock.addEventListener('click',async()=>{
 });
 
 feedbackButton.addEventListener('click',async()=>{
- if(!completed)return;
- const typed=transcriptBox.value.trim();
- if(typed.length<40){feedbackSay('Please retrieve or enter at least 40 characters of the learner’s spoken words.');return;}
- const transcriptSource=fromTavus&&typed===originalTranscript?'tavus':'self-reported';
- feedbackButton.disabled=true;feedbackSay('Evaluating your arguments and language…');
+ if(!completed||busy)return;
+ const call=completed;
+ busy=true;start.disabled=true;transcriptButton.disabled=true;feedbackButton.disabled=true;
  try{
-  const report=await post({action:'atlas_feedback',token:completed.token,conversationId:completed.conversationId,transcript:typed,transcriptSource});
+  let typed=transcriptBox.value.trim();
+  if(typed.length<40){
+   feedbackSay('Waiting for Tavus to prepare the transcript…');
+   for(let attempt=0;attempt<15;attempt++){
+    if(attempt)await new Promise(resolve=>setTimeout(resolve,3000));
+    const data=await post({action:'transcript',token:call.token,conversationId:call.conversationId});
+    if(data.status==='pending'){feedbackSay('Preparing the conversation transcript… ('+(attempt+1)+'/15)');continue;}
+    renderDialogue(data.dialogue);transcriptBox.value=data.transcript||'';originalTranscript=transcriptBox.value;fromTavus=true;
+    typed=transcriptBox.value.trim();
+    evidence.textContent='Evidence: Tavus transcription, '+Number(data.learnerTurns||0)+' learner turns.';
+    break;
+   }
+  }
+  if(typed.length<40){feedbackSay('No sufficient learner speech transcript is available yet. Try Get AI speaking feedback again, or enter your own spoken words.');return;}
+  const transcriptSource=fromTavus&&typed===originalTranscript?'tavus':'self-reported';
+  feedbackSay('Evaluating your arguments and language…');
+  const report=await post({action:'atlas_feedback',token:call.token,conversationId:call.conversationId,transcript:typed,transcriptSource});
   results.replaceChildren();
   results.append(el('h3','Your ATLAS performance review'));
   results.append(el('p',report.evidence==='tavus'?'Evidence: Tavus-generated learner speech transcript.':'Evidence: learner-reviewed or self-reported speech text; interaction claims may be limited.'));
@@ -524,7 +538,8 @@ feedbackButton.addEventListener('click',async()=>{
   drawStockSuggestions(report);
   evidence.textContent='Assessment evidence: '+(report.evidence==='tavus'?'automatic Tavus transcript':'learner-reviewed / self-reported text')+'.';
   feedbackSay('Assessment complete. Review the evidence and revise your argument.');
- }catch(err){feedbackSay('Feedback unavailable: '+err.message);feedbackButton.disabled=false;}
+ }catch(err){feedbackSay('Feedback unavailable: '+err.message);}
+ finally{busy=false;start.disabled=false;transcriptButton.disabled=false;feedbackButton.disabled=false;}
 });
 window.addEventListener('pagehide',()=>{
  if(!session)return;

@@ -161,9 +161,9 @@ export default async function handler(req,res){
     const problem=checkRussianAccess(req);
     if(problem)return json(res,403,{error:problem});
    }
-   const data=await tavus(`/${encodeURIComponent(id)}?verbose=true`,"GET");
+   const data=await tavus(`/${encodeURIComponent(id)}?verbose=true`,"GET",undefined,saved.tavusAccount);
    const events=Array.isArray(data.events)?data.events:[];
-   const result=events.find(e=>(e.event_type||e.type||e.event||e.name)==="application.transcription_ready");
+   const result=events.findLast(e=>(e.event_type||e.type||e.event||e.name)==="application.transcription_ready"&&Array.isArray(e.properties?.transcript));
    const entries=result?.properties?.transcript;
    if(!Array.isArray(entries))return json(res,202,{status:"pending",message:"Tavus is still preparing the end-of-call transcript. Try again shortly."});
    const userLines=entries.filter(x=>x&&x.role==="user"&&typeof x.content==="string").map(x=>x.content.trim()).filter(Boolean);
@@ -186,33 +186,37 @@ export default async function handler(req,res){
    let dialogueContext="";
    // Prefer the server-fetched transcript so that reported fluency is grounded in the actual call.
    try{
-    const data=await tavus(`/${encodeURIComponent(id)}?verbose=true`,"GET");
+    const data=await tavus(`/${encodeURIComponent(id)}?verbose=true`,"GET",undefined,saved.tavusAccount);
     const events=Array.isArray(data.events)?data.events:[];
-    const event=events.find(e=>(e.event_type||e.type||e.event||e.name)==="application.transcription_ready");
+    const event=events.findLast(e=>(e.event_type||e.type||e.event||e.name)==="application.transcription_ready"&&Array.isArray(e.properties?.transcript));
     const entries=event?.properties?.transcript;
     if(Array.isArray(entries)){
      const spoken=entries.filter(x=>x&&x.role==="user"&&typeof x.content==="string").map(x=>x.content.trim()).filter(Boolean).join("\n").slice(0,9000);
-     if(spoken.length>=40){transcript=spoken;source="tavus";}
+     if(spoken.length>=40&&(!transcript||body.transcriptSource==="tavus")){transcript=spoken;source="tavus";}
      dialogueContext=entries.filter(x=>x&&(x.role==="user"||x.role==="assistant")&&typeof x.content==="string").slice(0,100).map(x=>(x.role==="user"?"TEACHER: ":"ATLAS: ")+x.content.trim()).join("\n").slice(0,13000);
     }
    }catch(_){/* A user-reviewed transcript can still be assessed with an explicit evidence caveat. */}
    if(transcript.length<40)return json(res,400,{error:"Not enough speaking evidence. Retrieve your transcript or enter at least 40 characters of what you said."});
    const key=`${PREFIX}:atlas-feedback:${token}`;
+   const previous=await redis(["GET",key]);
+   if(previous&&previous!=="working"&&previous!=="done"){try{return json(res,200,typeof previous==="string"?JSON.parse(previous):previous);}catch(_){}}
    const lock=await redis(["SET",key,"working","EX",120,"NX"]);
-   if(lock!=="OK")return json(res,429,{error:"Feedback has already been requested for this call. One evaluation per call is allowed."});
+   if(lock!=="OK")return json(res,429,{error:previous==="done"?"Feedback was already generated before this update. Please start a new call.":"Feedback is already being generated. Try again shortly."});
    try{
     const instructions=`You are a rigorous but constructive English speaking assessor for a C1-C2 educational roleplay. The student played a human teacher arguing against ATLAS, a fictional AI director planning to replace teachers in 2035. The student's mission was to justify human pedagogical value and propose a feasible division of human and AI roles, addressing pedagogy, wellbeing, accountability and costs. You receive the student's speech transcript and, when available, a complete two-speaker dialogue. Use ATLAS turns ONLY to determine which questions and objections the student actually addressed; evaluate grammar and vocabulary ONLY from the TEACHER's own words. You may not invent the AI interlocutor's turns. Evaluate only what this speech supports. NEVER invent student quotes, events, mistakes, responses by ATLAS, claimed outcomes or exact pronunciations. The transcript may contain recognition errors. Do not assess pronunciation. If evidence is thin, explicitly state limitations and use null for unsupported interaction score. Scores are formative 0-5 based on demonstrated performance, not official CEFR certification. Strong arguments are coherent, specific, qualified and address trade-offs.
 Return strictly valid JSON with keys:
 "scores": object with "task", "argument", "interaction", "grammar", "vocabulary"; each object {"score":integer from 0 to 5 OR null if insufficient evidence,"note":one concise sentence grounded in evidence}. Grammar means grammatical range/accuracy, vocabulary means precision and range, interaction means evidence of addressing objections (not imagined exchanges).
 "overall": at most 70 words; "strength": one evidence-based strength, ideally citing an actual short phrase; "nextStep": one concrete practical improvement; "corrections": at most three objects {"original": exact short contiguous quote from transcript, "correction": natural improved English, "explanation": short why, "pattern": concise grammatical pattern}; only actual grammar errors, not invented; "upgradePhrases": up to five new C1+ expressions suitable for a future debate, clearly recommendations not claims about prior speech.
 No markdown, no unsupported conclusions or scores derived from avatar persuasion outcomes.`;
-    const resp=await fetch("https://api.openai.com/v1/chat/completions",{
+    const resp=await fetch("https://api.openai.com/v1/responses",{
      method:"POST",headers:{"Authorization":`Bearer ${process.env.OPENAI_API_KEY}`,"Content-Type":"application/json"},
-     body:JSON.stringify({model:process.env.WEBILANG_FEEDBACK_MODEL||"gpt-4o-mini",temperature:0,response_format:{type:"json_object"},max_tokens:1250,messages:[{role:"system",content:instructions},{role:"user",content:`Evidence source: ${source}\nStudent's spoken words (grade only these for grammar and vocabulary):\n${transcript}\n\nFull ATLAS exchange for checking interaction and counter-argument relevance (do not grade ATLAS language):\n${dialogueContext||"Not available"}`}]})
+     body:JSON.stringify({model:process.env.WEBILANG_FEEDBACK_MODEL||"gpt-4.1-mini",instructions,input:`Evidence source: ${source}\nStudent's spoken words (grade only these for grammar and vocabulary):\n${transcript}\n\nFull ATLAS exchange for checking interaction and counter-argument relevance (do not grade ATLAS language):\n${dialogueContext||"Not available"}`,max_output_tokens:2500,store:false,text:{format:{type:"json_object"}}})
     });
     const data=await resp.json().catch(()=>({}));
-    if(!resp.ok)throw Error("AI feedback is temporarily unavailable");
-    const report=JSON.parse(data.choices?.[0]?.message?.content||"{}");
+    if(!resp.ok){console.error("ATLAS feedback OpenAI status",resp.status,data?.error?.code);throw Error("AI feedback service returned HTTP "+resp.status+". Please retry.");}
+    const rawText=typeof data.output_text==="string"&&data.output_text.trim()?data.output_text:(data.output||[]).flatMap(item=>item.content||[]).map(part=>part.text||part.output_text||"").join("\n");
+    const report=JSON.parse(rawText.trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,""));
+    if(!report?.scores||typeof report.overall!=="string"||!report.overall.trim())throw Error("AI returned incomplete feedback. Please retry.");
     const keys=["task","argument","interaction","grammar","vocabulary"];
     const scores={};
     for(const name of keys){
@@ -222,8 +226,9 @@ No markdown, no unsupported conclusions or scores derived from avatar persuasion
     }
     const corrections=(Array.isArray(report.corrections)?report.corrections:[]).filter(x=>x&&typeof x.original==="string"&&typeof x.correction==="string"&&transcript.includes(x.original)).slice(0,3).map(x=>({original:x.original.slice(0,180),correction:x.correction.slice(0,180),explanation:String(x.explanation||"").slice(0,260),pattern:String(x.pattern||"Grammar improvement").slice(0,130)}));
     const upgradePhrases=(Array.isArray(report.upgradePhrases)?report.upgradePhrases:[]).filter(x=>typeof x==="string").slice(0,5).map(x=>x.slice(0,200));
-    await redis(["SET",key,"done","EX",7200]);
-    return json(res,200,{scores,overall:String(report.overall||"").slice(0,650),strength:String(report.strength||"").slice(0,500),nextStep:String(report.nextStep||"").slice(0,500),corrections,upgradePhrases,evidence:source});
+    const result={scores,overall:String(report.overall||"").slice(0,650),strength:String(report.strength||"").slice(0,500),nextStep:String(report.nextStep||"").slice(0,500),corrections,upgradePhrases,evidence:source};
+    await redis(["SET",key,JSON.stringify(result),"EX",7200]);
+    return json(res,200,result);
    }catch(error){
     await redis(["DEL",key]).catch(()=>{});
     return json(res,502,{error:String(error.message||"AI feedback unavailable").slice(0,180)});
