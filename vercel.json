@@ -15,6 +15,9 @@
     },
     "api/qwen-artist-voice.js": {
       "maxDuration": 120
+    },
+    "api/webilang-team.js": {
+      "maxDuration": 30
     }
   },
   "rewrites": [

@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Webilang · Team</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f3;color:#233c34;font:16px/1.5 system-ui,sans-serif}main{max-width:720px;margin:6vh auto;padding:24px}header{font-weight:750;color:#315b48;letter-spacing:1.5px;font-size:13px}h1{font-size:30px;margin:14px 0}section{background:white;border:1px solid #d6e0d9;border-radius:16px;padding:24px;margin-top:18px}label{display:block;font-weight:650;margin-top:14px}input{width:100%;padding:12px;border:1px solid #bacbc1;border-radius:8px;font:inherit;margin:5px 0 12px}button,.btn{font:inherit;font-weight:650;border:0;border-radius:9px;padding:11px 16px;cursor:pointer;background:#355d48;color:white;display:inline-block;text-decoration:none;margin:5px 5px 5px 0}button.secondary,.btn.secondary{background:#e5eee7;color:#264c39}button:disabled{opacity:.5;cursor:default}[hidden]{display:none!important}.muted{color:#597064}a{color:#28543e}#status{overflow-wrap:anywhere;min-height:1.5em}
+</style></head><body><main><header>WEBILANG</header><h1>Team &amp; Access</h1><p class="muted">Join the Webilang team using the email address that received your invitation.</p>
+<section id="login" hidden><h2>Sign in</h2><form id="form"><label for="email">Email address</label><input id="email" type="email" autocomplete="email" required maxlength="254"><button type="submit">Send sign-in link</button></form><details><summary>Already have a Webilang password?</summary><form id="password-form"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><button>Sign in with password</button></form></details></section>
+<section id="account" hidden><p id="identity" class="muted"></p><h2 id="role"></h2><p id="description"></p><button id="accept" hidden>Accept invitation</button><div id="actions" hidden><a class="btn" href="/webilang-global/webilang-missions.html">Explore Webilang modules</a><a class="btn secondary" href="/webilang-global/admin/#team-access" id="admin" hidden>Admin Dashboard</a><a class="btn secondary" href="/webilang-global/" >My Learning</a></div><button id="signout" class="secondary">Use another account</button></section>
+<p id="status" role="status" aria-live="polite">Checking your account…</p>
+</main><script type="module">
+import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
+import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from '/student-memory/config.js';
+const db=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const $=id=>document.getElementById(id), labels={owner:'Owner',admin:'Administrator',partner:'Business Partner',developer:'Developer',teacher:'Teacher (limited)',methodologist:'Methodologist (limited)'};
+const info={owner:'Full access to Webilang and team management.',admin:'Access to school administration, teaching tools and private student records. Team management is reserved for the owner.',partner:'Explore the learning modules and AI activities. Private student records and school administration are not available.',developer:'Explore and test the public learning experience. Technical project access is managed separately.',teacher:'Explore the learning modules. Access to assigned students and teacher administration is not included yet.',methodologist:'Explore curriculum modules and AI activities. Editing shared materials and managing learner records are not included yet.'};
+const note=t=>$('status').textContent=t;
+async function refresh(){
+ const {data:{user},error}=await db.auth.getUser();
+ $('login').hidden=!!user;$('account').hidden=!user;$('accept').hidden=true;$('actions').hidden=true;$('admin').hidden=true;
+ if(!user){note('');return}
+ $('identity').textContent='Signed in as '+user.email;
+ const q=await db.rpc('webilang_team',{p_action:'me'});if(q.error){$('role').textContent='Unable to check access';$('description').textContent='';note(q.error.message);return}
+ const m=q.data||{};$('role').textContent=labels[m.role]||'Invitation not available';$('description').textContent=info[m.role]||'Ask the Webilang owner for a current invitation to this email address.';
+ if(m.status==='pending'){$('accept').hidden=false;note('Your invitation is ready. Accept it to activate your role.');return}
+ if(m.status==='active'){$('actions').hidden=false;$('admin').hidden=!['admin','owner'].includes(m.role);note('Team access is active.');return}
+ note(m.status==='expired'?'This invitation has expired. Ask the owner to send another.':m.status==='revoked'?'Team access was revoked.':'No invitation found for this account.');
+}
+$('form').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;note('Sending sign-in link…');try{localStorage.setItem('wl-team-return','1');const {error}=await db.auth.signInWithOtp({email:$('email').value.trim(),options:{emailRedirectTo:location.origin+'/webilang-global/',shouldCreateUser:true}});if(error)throw error;note('Check your email and open the sign-in link in this browser.')}catch(err){localStorage.removeItem('wl-team-return');note(err.message)}finally{button.disabled=false}};
+$('password-form').onsubmit=async e=>{e.preventDefault();if(!$('form').reportValidity())return;const b=e.currentTarget.querySelector('button');b.disabled=true;try{const {error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error)throw error;$('password').value='';await refresh()}catch(err){note(err.message)}finally{b.disabled=false}};
+$('accept').onclick=async()=>{const b=$('accept');b.disabled=true;try{const {error}=await db.rpc('webilang_team',{p_action:'accept'});if(error)throw error;await refresh()}catch(err){note(err.message)}finally{b.disabled=false}};
+$('signout').onclick=async()=>{await db.auth.signOut();await refresh()};
+refresh().catch(e=>note(e.message));
+</script></body></html>
