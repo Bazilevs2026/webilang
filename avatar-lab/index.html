@@ -18,9 +18,16 @@ const avatarProfiles={nova:{name:'Nova',file:'./models/nova.vrm',voice:'female'}
 // Jobs roleplay embeds have a fixed identity; the standalone Avatar Lab is unchanged.
 const jobsAvatarParam=new URLSearchParams(location.search).get('jobsAvatar');
 const jobsAvatar=['nova','chaz'].includes(jobsAvatarParam)?jobsAvatarParam:null;
-let jobsModelNotice=null;
+let jobsModelNotice=null,jobsSpeechLevel=0,jobsSpeechUntil=0,jobsMouth=0;
 if(jobsAvatar){
  modelMode.value=jobsAvatar;modelMode.disabled=true;vrmFile.disabled=true;
+ document.documentElement.dataset.jobsAvatar=jobsAvatar;
+ document.documentElement.dataset.jobsAvatarState='loading';
+ window.addEventListener('message',e=>{
+   if(e.origin!==location.origin||e.source!==window.parent||e.data?.type!=='webilang-jobs-avatar-audio'||e.data.avatar!==jobsAvatar)return;
+   jobsSpeechLevel=Math.max(0,Math.min(1,Number(e.data.level)||0));
+   jobsSpeechUntil=performance.now()+350;
+ });
  character.visible=false;
  jobsModelNotice=document.createElement('div');
  jobsModelNotice.setAttribute('role','status');
@@ -117,8 +124,8 @@ async function loadVrm(url,label,request=++avatarRequest){
     if(currentVrm){scene.remove(currentVrm.scene);VRMUtils.deepDispose(currentVrm.scene)}
     currentVrm=next;scene.add(next.scene);useMode();
     status.textContent=label+' loaded. Try Speak and Blink.';
-    if(jobsModelNotice)jobsModelNotice.hidden=true;
-  }catch(err){if(request===avatarRequest){const msg=err?.message||String(err);status.textContent='Could not load '+label+': '+msg+' — check that the model file exists in avatar-lab/models on GitHub.'; console.error('[Avatar Lab] Model load failed:',url,err); if(!currentVrm){character.visible=false;} if(jobsModelNotice){jobsModelNotice.hidden=false;jobsModelNotice.textContent=label+' could not load. You can continue the interview by voice.';} }}
+    if(jobsModelNotice){jobsModelNotice.hidden=true;document.documentElement.dataset.jobsAvatarState='ready';}
+  }catch(err){if(request===avatarRequest){const msg=err?.message||String(err);status.textContent='Could not load '+label+': '+msg+' — check that the model file exists in avatar-lab/models on GitHub.'; console.error('[Avatar Lab] Model load failed:',url,err); if(!currentVrm){character.visible=false;} if(jobsModelNotice){jobsModelNotice.hidden=false;document.documentElement.dataset.jobsAvatarState='error';jobsModelNotice.textContent=label+' could not load. Please restart the video interview.';} }}
   finally{if(request===avatarRequest)modelLoading=false}
 }
 vrmFile.addEventListener('change',async()=>{
@@ -141,6 +148,7 @@ let nextBlink=2.5,blinkStart=-1;
 function frame(){
  requestAnimationFrame(frame);
  const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
+ if(jobsAvatar){const target=performance.now()<jobsSpeechUntil?jobsSpeechLevel:0;jobsMouth+=(target-jobsMouth)*(1-Math.exp(-dt*20));active=jobsMouth>.035;}
  if(t>=nextBlink){blinkStart=t;nextBlink=t+2.5+Math.random()*3.6;}
  const blinkProgress=blinkStart>=0?(t-blinkStart)/.19:2;
  const blink=blinkProgress>=0&&blinkProgress<=1?Math.sin(Math.PI*blinkProgress):0;
@@ -164,7 +172,7 @@ function frame(){
    }
    const em=currentVrm.expressionManager;
    if(em){
-     const talk=active?(.14+.57*Math.abs(Math.sin(t*10.5)*Math.cos(t*3.7))):0;
+     const talk=jobsAvatar?jobsMouth*.82:active?(.14+.57*Math.abs(Math.sin(t*10.5)*Math.cos(t*3.7))):0;
      em.setValue('aa',talk);em.setValue('blink',blink);
      // Keep the optional smile subtle and avoid overriding models without this expression.
      if(em.getExpression?.('happy'))em.setValue('happy',active?.055:.025);
