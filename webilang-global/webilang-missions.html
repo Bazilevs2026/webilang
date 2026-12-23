@@ -28,6 +28,7 @@
 .module-card .module-art{padding:0;min-height:0;aspect-ratio:16/9;overflow:hidden;position:relative;background:#dfe9e8;border-radius:15px}
 .module-card .module-art img{width:100%;height:100%;display:block;object-fit:cover;transition:transform .35s ease,filter .35s ease}
 .module-card:hover .module-art img{transform:scale(1.045);filter:saturate(1.04)}
+.module-card a.module-art{cursor:pointer;text-decoration:none;color:inherit}.module-card a.module-art:focus-visible{outline:3px solid #1c7472;outline-offset:3px}
 @media(max-width:480px){.module-card .module-art{min-height:0;aspect-ratio:16/9}}
 [hidden]{display:none!important}body[data-dashboard-page=home] .top-actions label,body[data-dashboard-page=home] .top-actions select,body[data-dashboard-page=teacher] .top-actions label,body[data-dashboard-page=teacher] .top-actions select{display:none}.brand-home{width:100%;border:0;background:transparent;text-align:left;color:inherit;cursor:pointer}.home-shortcut{border:0;background:transparent;color:var(--teal);font-size:23px;padding:4px 7px;border-radius:8px}.account-link{white-space:nowrap;max-width:130px;overflow:hidden;text-overflow:ellipsis;color:var(--teal);font-weight:750;font-size:12px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}.dashboard-welcome{margin:4px 0 24px}.dashboard-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}.dashboard-card{display:flex;flex-direction:column;align-items:flex-start;gap:14px;position:relative;text-align:left;min-height:180px;border:1px solid var(--line);border-radius:18px;background:#fff;padding:22px;color:var(--ink);box-shadow:var(--shadow);transition:transform .15s,border-color .15s}.dashboard-card:hover{transform:translateY(-2px);border-color:#a6cfc0}.dashboard-icon{display:grid;place-items:center;width:45px;height:45px;border-radius:13px;background:var(--tealLight);color:var(--teal);font-size:25px;font-weight:650}.dashboard-card h3{margin:0 0 7px;font-size:18px;line-height:1.25;letter-spacing:-.3px}.dashboard-card p{color:var(--ink2);font-size:13px;line-height:1.45;margin:0;padding-right:10px}.dashboard-arrow{position:absolute;top:24px;right:22px;color:var(--teal);font-size:20px}.dashboard-teacher{margin-top:32px}.dashboard-teacher h2,.dashboard-section-title{margin:0 0 13px;font-size:20px}.dashboard-section-title{margin-top:28px}.dashboard-more{margin-top:25px}.dashboard-more summary{cursor:pointer;color:var(--ink2);font-weight:700;margin-bottom:12px}.dashboard-teacher .dashboard-icon{background:var(--orange2);color:#ab5424}.mobile-nav a{font-size:10px;font-weight:750;text-align:center;padding:6px 1px;color:#788c90}.mobile-nav a b{display:block;font-size:18px;margin-bottom:3px}
 @media(max-width:1100px){.dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -118,7 +119,13 @@ function renderModules(){
  const ru=state.target==='ru';
  const catalog=window.WebilangLessonCatalog;
  const visible=ru?catalog.filter(m=>m.language==='ru').sort((a,b)=>Number(b.id==='russian-transportation-a1a2')-Number(a.id==='russian-transportation-a1a2')):catalog.filter(m=>m.id!=='russian-transportation-a1a2');
- const cards=visible.map(m=>ru?(m.russianCard||m.card):m.card).join('');
+ const cards=visible.map(m=>{
+   const card=ru?(m.russianCard||m.card):m.card;
+   // Reuse the existing module button destination and target for its cover.
+   const open=card.match(/<a class="btn[^"]*" href="([^"]+)"([^>]*)>/);
+   if(!open)return card;
+   return card.replace(/<div class="module-art">([\s\S]*?)<\/div>/,(_,art)=>'<a class="module-art" href="'+open[1]+'"'+open[2]+'>'+art+'</a>');
+ }).join('');
  if(ru)return `${commonHead('WEBILANG COURSE LIBRARY','My Modules','Practice Russian in real-life situations. Select a module to begin.')}<div class="three" style="margin-top:23px">${cards}</div>`;
  return `${commonHead('WEBILANG COURSE LIBRARY','My Modules','Choose a course to practise.')}<div class="three" style="margin-top:23px">${cards}</div>
 `}
