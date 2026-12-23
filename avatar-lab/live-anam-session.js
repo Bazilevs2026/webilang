@@ -6,18 +6,16 @@ import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from '/student-memory/config.js';
 let auth;
 function getAuth(){return auth||(auth=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY));}
 export async function getAnamPilotToken(signal,{compact=false}={}){
- const {data}=await getAuth().auth.getSession();
- if(!data.session?.access_token)throw Error('Sign in to your Webilang administrator account.');
- const r=await fetch('/api/managed-avatar-session'+(compact?'?purpose=ask-kostya':''),{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token},signal,cache:'no-store'});
+ let headers={};if(!compact){const {data}=await getAuth().auth.getSession();if(!data.session?.access_token)throw Error('Sign in to your Webilang administrator account.');headers.Authorization='Bearer '+data.session.access_token;}
+ const r=await fetch('/api/managed-avatar-session'+(compact?'?purpose=ask-kostya':''),{method:'POST',headers,signal,cache:'no-store'});
  const d=await r.json();if(!r.ok||!d.sessionToken)throw Error(d.error||'Anam session unavailable.');
  return d.sessionToken;
 }
-export async function getAnamPilotPoster(){
- const {data}=await getAuth().auth.getSession();
- if(!data.session?.access_token)return null;
- const key='wl.anam.poster.'+data.session.user.id;
+export async function getAnamPilotPoster({compact=false}={}){
+ let headers={},identity='public';if(!compact){const {data}=await getAuth().auth.getSession();if(!data.session?.access_token)return null;headers.Authorization='Bearer '+data.session.access_token;identity=data.session.user.id;}
+ const key='wl.anam.poster.'+identity;
  try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved?.url?.startsWith('https://')&&Date.now()-saved.at<3600000)return saved.url;}catch{}
- const r=await fetch('/api/managed-avatar-session',{method:'GET',headers:{Authorization:'Bearer '+data.session.access_token},cache:'no-store'});
+ const r=await fetch('/api/managed-avatar-session'+(compact?'?purpose=ask-kostya':''),{method:'GET',headers,cache:compact?'default':'no-store'});
  if(!r.ok)return null;
  const d=await r.json();const url=typeof d.imageUrl==='string'&&d.imageUrl.startsWith('https://')?d.imageUrl:null;if(url)try{sessionStorage.setItem(key,JSON.stringify({url,at:Date.now()}));}catch{}return url;
 }
