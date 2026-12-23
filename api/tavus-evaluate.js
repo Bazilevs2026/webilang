@@ -63,8 +63,10 @@ export default async function handler(req,res){
   if(session.id!==conversationId)return respond(res,403,{error:"Session mismatch"});
   const cached=await redis(["GET",`${PREFIX}:evaluation:${token}`]);
   if(cached)return respond(res,200,{ready:true,...JSON.parse(cached)});
+  const apiKey=session.tavusAccount==="creator"?process.env.TAVUS_GAME_CREATOR_API_KEY:process.env.TAVUS_API_KEY;
+  if(!apiKey)return respond(res,503,{error:"Tavus session account key is not configured"});
   const r=await fetch(`${TAVUS}/${encodeURIComponent(conversationId)}?verbose=true`,{
-   headers:{"x-api-key":process.env.TAVUS_API_KEY}
+   headers:{"x-api-key":apiKey}
   });
   if(!r.ok)throw Error(`Transcript request failed (${r.status})`);
   const conversation=await r.json();
