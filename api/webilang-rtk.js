@@ -684,14 +684,15 @@ async function accessLukas(req,res,body){
 
 async function selfBookingNotice(req,res,body){
  const token=String(req.headers.authorization||'').match(/^Bearer ([A-Za-z0-9._-]{20,8192})$/i);
- if(!token||! /^[0-9a-f-]{36}$/i.test(body.id||''))return res.status(401).json({error:'Valid signed-in booking required'});
+ const guestKey=typeof body.guestKey==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.guestKey)?body.guestKey:null;
+ if((!token&&!guestKey)||! /^[0-9a-f-]{36}$/i.test(body.id||''))return res.status(401).json({error:'Valid booking required'});
  const {SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASSWORD}=process.env;
  const recipient=String(process.env.WEBILANG_BOOKING_TEACHER_EMAIL||'').trim();
  // Booking notices must use the explicitly configured teacher recipient, never the SMTP sender.
  if(!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(recipient))return res.status(503).json({error:'Teacher notification recipient not configured'});
  if(!SMTP_HOST||!SMTP_USER||!SMTP_PASSWORD||!['465','587'].includes(SMTP_PORT))return res.status(503).json({error:'Teacher email unavailable'});
- const headers={apikey:CLASSROOM_AUTH_PUBLIC_KEY,Authorization:'Bearer '+token[1],'Content-Type':'application/json'};
- const rpc=async fn=>{const r=await fetch(CLASSROOM_AUTH_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers,body:JSON.stringify({p_id:body.id}),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Booking authorization failed');return r.json();};
+ const headers={apikey:CLASSROOM_AUTH_PUBLIC_KEY,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token[1]}:{})};
+ const rpc=async fn=>{const payload=token?{p_id:body.id}:{p_action:fn==='webilang_self_notice_claim'?'notice_claim':'notice_sent',p_key:guestKey,p_data:{id:body.id}};const r=await fetch(CLASSROOM_AUTH_URL+'/rest/v1/rpc/'+(token?fn:'webilang_guest_booking'),{method:'POST',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Booking authorization failed');return r.json();};
  try{const b=await rpc('webilang_self_notice_claim');if(!b)return res.status(409).json({error:'Notification already sent or recently attempted'});
  const transport=require('nodemailer').createTransport({host:SMTP_HOST,port:Number(SMTP_PORT),secure:SMTP_PORT==='465',requireTLS:SMTP_PORT==='587',auth:{user:SMTP_USER,pass:SMTP_PASSWORD},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000,tls:{minVersion:'TLSv1.2'}});
  const when=new Intl.DateTimeFormat('en-GB',{timeZone:b.timezone,dateStyle:'full',timeStyle:'short'}).format(new Date(b.startsAt));
