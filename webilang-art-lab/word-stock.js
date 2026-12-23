@@ -1,8 +1,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '/student-memory/config.js';
-import { normal, wordOf, readWords, insertWord, deleteWord } from '/student-memory/word-stock.js';
+import { normal, wordOf, readWords, insertWord, deleteWord } from '/student-memory/word-stock.js?v=module-scope-2';
 
 const db = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+const MODULE = 'Art Lab';
 const $ = id => document.getElementById(id);
 let user = null, rows = [], selected = '', epoch = 0, revision = 0, controller = null, queue = Promise.resolve(), ready = false;
 const staged = new Map(); let savingStage = false;
@@ -20,7 +21,7 @@ function persistGuestRows() {
 }
 function showStockScope() {
   const heading=document.querySelector('#p8 .card.mint > h3');
-  if(heading)heading.textContent=user?'Your saved words · all connected modules':'Your saved words · saved on this device';
+  if(heading)heading.textContent=user?'Your saved words · Art Lab':'Your saved words · saved on this device';
 }
 function loadGuestWordStock() {
   user=null; rows=loadGuestRows(); ready=true; selected=rows.some(r=>normal(wordOf(r))===selected)?selected:'';
@@ -120,12 +121,12 @@ function render() {
     choose.onclick = () => { if (selected !== key) { selected = key; clear(); render(); } };
     const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'word-stock-remove'; remove.textContent = 'Remove'; remove.setAttribute('aria-label', `Remove ${word}`);
     remove.onclick = () => {
-      if (!confirm(user ? `Remove “${word}” from your account Word Stock? This also removes its saved records from the listed modules.` : `Remove “${word}” from My Word Stock on this device?`)) return;
+      if (!confirm(user ? `Remove “${word}” from your Art Lab Word Stock? Other modules will not be affected.` : `Remove “${word}” from My Word Stock on this device?`)) return;
       if (!user) { rows=rows.filter(r=>normal(wordOf(r))!==key); persistGuestRows(); render();status(`Removed “${word}” from this device.`);return; }
       const owner = user?.id, version = epoch;
       enqueue(async () => {
         await verify(owner, version);
-        for (const record of records) { await verify(owner, version); await deleteWord(db, owner, record.id); }
+        for (const record of records) { await verify(owner, version); await deleteWord(db, owner, MODULE, record.id); }
         if (version === epoch) { rows = rows.filter(r => !records.some(item => item.id === r.id)); render(); status(`Removed “${word}”.`); }
       });
     };
@@ -164,12 +165,12 @@ async function refresh() {
   if(!authenticatedUser) { loadGuestWordStock(); return; }
   try {
     user=authenticatedUser;ready=false;
-    const loaded=await readWords(db,user.id);
+    const loaded=await readWords(db,user.id,MODULE);
     if(version!==epoch)return;
     rows=loaded;ready=true;
     if(!rows.some(row=>normal(wordOf(row))===selected))selected='';
     render();renderStaged();showStockScope();
-    status('Your account Word Stock · saved vocabulary from all connected modules.');
+    status('Your account Word Stock · saved vocabulary from Art Lab only.');
   } catch(error) {
     if(version===epoch) {
       loadGuestWordStock();
@@ -192,10 +193,10 @@ function add(value) {
   }
   return enqueue(async () => {
     await verify(owner, version);
-    const loaded = await readWords(db, owner);
+    const loaded = await readWords(db, owner, MODULE);
     if (version !== epoch) return;
     const exists = loaded.some(row => normal(wordOf(row)) === normal(word));
-    if (!exists) { const row = await insertWord(db, owner, word); if (version !== epoch) return; loaded.unshift(row); }
+    if (!exists) { const row = await insertWord(db, owner, MODULE, word); if (version !== epoch) return; loaded.unshift(row); }
     rows = loaded; ready = true; render(); status(`“${word}” ${exists ? 'is already saved' : 'saved to your account'}. Select it in My Word Stock to practise.`);
   });
 }

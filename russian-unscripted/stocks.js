@@ -41,7 +41,7 @@ async function ensureUser(){
  if(currentUser&&currentUser!==data.user.id)throw Error('Аккаунт изменился. Обновите страницу.');
  currentUser=data.user.id;return currentUser;
 }
-async function getRows(){const user=await ensureUser(),rows=[];if(!user)return [];for(let i=0;i<5000;i+=500){const {data,error}=await db.from('student_learning_entries').select('id,user_id,module,kind,content,created_at').eq('user_id',user).eq('kind','memory_note').order('created_at',{ascending:false}).range(i,i+499);if(error)throw error;rows.push(...(data||[]));if(!data||data.length<500)break}return rows}
+async function getRows(){const user=await ensureUser(),rows=[];if(!user)return [];for(let i=0;i<5000;i+=500){const {data,error}=await db.from('student_learning_entries').select('id,user_id,module,kind,content,created_at').eq('user_id',user).eq('module','Russian Unscripted').eq('kind','memory_note').order('created_at',{ascending:false}).range(i,i+499);if(error)throw error;rows.push(...(data||[]).filter(r=>r.user_id===user&&r.module==='Russian Unscripted'));if(!data||data.length<500)break}return rows}
 function refreshUI(){
  window.ruStockState.words.length=0;window.ruStockState.grammar.length=0;
  window.ruStockState.words.push(...[...new Map(wordRows.map(x=>[norm(wordOf(x)),wordOf(x)]))].map(x=>x[1]));
@@ -107,7 +107,7 @@ window.ruStockBridge={
   }
   const rows=kind==='word'?wordRows:grammarRows;
   const match=rows.filter(r=>norm(kind==='word'?wordOf(r):grammarOf(r))===norm(value));
-  for(const row of match){const {error}=await db.from('student_learning_entries').delete().eq('id',row.id).eq('user_id',user);if(error)throw Error(error.message)}
+  for(const row of match){const {error}=await db.from('student_learning_entries').delete().eq('id',row.id).eq('user_id',user).eq('module','Russian Unscripted').eq('kind','memory_note');if(error)throw Error(error.message)}
   await refresh();
  },
  refresh
