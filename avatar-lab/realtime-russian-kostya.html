@@ -957,7 +957,7 @@ changeAvatar();
 if(teacherMode)wlPageObserver=observeLessonPage(view=>{wlPageView=view;if(wlQwenReady&&!wlTurnInProgress)wlSendTeacherContext();});
 if(teacherMode&&window.parent!==window){
  rtStart.disabled=true;
- (async()=>{const [m,{installKostyaStudio}]=await Promise.all([import('./live-anam-session.js?v=6'),import('./kostya-studio-view.js?v=16')]);if(!await m.isAnamAdmin())return;void m.preloadAnamSDK().catch(()=>{});
+ (async()=>{const [m,{installKostyaStudio}]=await Promise.all([import('./live-anam-session.js?v=7'),import('./kostya-studio-view.js?v=17')]);void m.preloadAnamSDK().catch(()=>{});
  if(rtcBusy)return;
  document.body.classList.add('ask-kostya-realistic');rtEnableSound.textContent=interviewScenario==='russian_kostya_teacher'?'Включить звук':'Enable sound';wlUpdateSoundRecovery('disconnected');
  wlStudio=installKostyaStudio({stage:roleStage,classic:host,card:document.getElementById('realtimeCard'),start:rtStart,end:rtEnd,status:rtStatus,compact:true,adminModule:m,russian:interviewScenario==='russian_kostya_teacher',onAudioRoute:useAnam=>{rtAudio.muted=useAnam;if(!useAnam&&rtRemoteStream)void rtAudio.play().catch(()=>{});}});wlAttachStudioRemote();
