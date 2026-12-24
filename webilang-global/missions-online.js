@@ -98,13 +98,22 @@ ${!identityLoaded?'<div class="wl-online-note">Checking Webilang sign-in…</div
 
 function authenticatedLearning(){return `<section id="wl-real-learning" class="wl-online-section"><div class="eyebrow">YOUR REAL WEBILANG RECORD</div><h1 class="h1">My Learning</h1><p class="sub">Your goals, feedback, Student Memory, learning priorities and assigned lessons live in the Student Dashboard.</p><p><a class="wl-action" href="/webilang-global/">Open My Learning →</a></p>${!user?signedInPrompt():`<div class="wl-real-grid">${(assignments.length?assignments:[]).map(x=>{const m=window.WebilangLessonCatalog.find(lesson=>lesson.id===x.lesson_id);return m?`<article class="wl-real-card"><h3>${esc(m.name)}</h3><span class="wl-chip">${esc(x.status||'assigned')}</span><p>${esc(m.description)}</p><div class="wl-real-actions"><a class="wl-action" href="${esc(m.href)}" target="_blank" rel="noopener">Open lesson ↗</a>${modules[x.lesson_id]?`<button class="wl-action soft" data-wl-action="go-teams" data-wl-module="${esc(x.lesson_id)}">Invite a partner</button>`:''}</div></article>`:''}).join('')||'<div class="wl-online-note">No lessons assigned yet. Your teacher can assign any published module in Admin.</div>'}</div>`}<div class="wl-online-note warn">The original Missions prototype showed sample progress numbers and sample Word/Grammar Stock items. Those numbers are intentionally hidden here to avoid confusing demonstration data with your real records.</div></section>`}
 function currentPage(){const title=$('headerTitle')?.textContent?.trim();return ({'Webilang':'home','Explore missions':'missions','Modules':'modules','Meet & Speak':document.getElementById('meetFrame')?'meet':'teams','My Learning':'learning','My Creations':'creations','Teacher Studio':'teacher','Mission experience':'mission'})[title]||'home'}
-function syncDashboardRole(isTeacher){window.wlDashboardTeacher=!!isTeacher;document.querySelectorAll('[data-teacher-only]').forEach(el=>{el.hidden=!isTeacher});const account=$('wl-account');if(account)account.textContent=user?(isTeacher?'Teacher account':'My account'):'Sign in';if(currentPage()==='teacher'&&!isTeacher)window.navigate('home');}
+function syncDashboardRole(isAdmin,teamRole=null){
+ const admin=!!isAdmin,teacher=admin||teamRole==='teacher';
+ window.wlDashboardAdmin=admin;window.wlDashboardTeacher=teacher;
+ document.querySelectorAll('[data-teacher-only]').forEach(el=>{el.hidden=!teacher});
+ document.querySelectorAll('[data-admin-only]').forEach(el=>{el.hidden=!admin});
+ const account=$('wl-account');
+ if(account){account.textContent=user?(admin?'Admin account':teacher?'Teacher account':'My account'):'Sign in';account.href=user?'/webilang-global/':'/webilang-global/?next=workspace';}
+ if(currentPage()==='teacher'&&!teacher)window.navigate('home');
+ else if(currentPage()==='teacher'&&typeof window.render==='function')window.render();
+}
 async function renderRecentTeacherPlans(node){
- if(!node||node.dataset.loaded||!window.wlDashboardTeacher||!user)return;
+ if(!node||node.dataset.loaded||!window.wlDashboardAdmin||!user)return;
  node.dataset.loaded='1';const owner=user.id;
  try{
   const {data,error}=await db.from('webilang_teacher_lesson_plans').select('id,title,level,minutes,created_at').order('created_at',{ascending:false}).order('id',{ascending:false}).limit(10);
-  if(!node.isConnected||!window.wlDashboardTeacher||user?.id!==owner)return;
+  if(!node.isConnected||!window.wlDashboardAdmin||user?.id!==owner)return;
   if(error)throw error;
   node.replaceChildren();
   if(!data.length){node.textContent='No saved lesson plans yet.';return;}
@@ -116,7 +125,7 @@ async function renderRecentTeacherPlans(node){
 }
 function enhancePage(){const root=$('content');if(!root)return;const p=currentPage();
  if(p==='teacher')renderRecentTeacherPlans($('recent-teacher-plans'));
- if(p==='home')root.querySelectorAll('[data-teacher-only]').forEach(el=>{el.hidden=!window.wlDashboardTeacher});
+ if(p==='home'){root.querySelectorAll('[data-teacher-only]').forEach(el=>{el.hidden=!window.wlDashboardTeacher});root.querySelectorAll('[data-admin-only]').forEach(el=>{el.hidden=!window.wlDashboardAdmin});}
  if(p==='missions'&&!root.querySelector('#wl-real-modules')){root.insertAdjacentHTML('afterbegin',realModulesHTML())}
  if(p==='teams'&&!root.querySelector('#wl-live-hub')){root.innerHTML=partnersShell();}
  if(p==='learning'&&!root.querySelector('#wl-real-learning'))root.innerHTML=authenticatedLearning();
@@ -138,15 +147,16 @@ let identityEpoch=0;
 async function refreshIdentity(){const epoch=++identityEpoch;try{
   const {data,error}=await db.auth.getUser();if(error&&error.name!=='AuthSessionMissingError'&&!/auth session missing/i.test(error.message||''))throw error;
   if(epoch!==identityEpoch)return;const nextUser=data?.user||null,changed=nextUser?.id!==user?.id;user=nextUser;if(!user)statusText='';if(changed||!user)syncDashboardRole(false);studentProfile=null;own=null;assignments=[];if(!user){partnerList=[];invitations=[];messages=[];roomInviteId=null;}
-  if(user){const [res,profileRow,lessonRows,teacherRole]=await Promise.all([
+  if(user){const [res,profileRow,lessonRows,adminRole,teamRole]=await Promise.all([
     db.from('webilang_partner_profiles').select('*').eq('user_id',user.id).maybeSingle(),
     db.from('student_profiles').select('display_name,english_level,goals').eq('user_id',user.id).maybeSingle(),
     db.from('webilang_lesson_assignments').select('lesson_id,status').eq('student_id',user.id).limit(50),
-    db.from('webilang_admins').select('user_id').eq('user_id',user.id).maybeSingle()
+    db.from('webilang_admins').select('user_id').eq('user_id',user.id).maybeSingle(),
+    db.rpc('webilang_team',{p_action:'me'}).then(result=>result,()=>({data:null,error:true}))
   ]);
   if(epoch!==identityEpoch)return;
   if(res.error && res.error.code!=='42P01')console.warn('Partner profile:',res.error.message);
-  own=res.data||null;studentProfile=profileRow.data||null;assignments=lessonRows.data||[];syncDashboardRole(!teacherRole.error&&!!teacherRole.data);
+  own=res.data||null;studentProfile=profileRow.data||null;assignments=lessonRows.data||[];syncDashboardRole(!adminRole.error&&!!adminRole.data,!teamRole.error&&teamRole.data?.status==='active'?teamRole.data.role:null);
   }
   identityLoaded=true;snapshotIdentity();if(user)await refreshPeerData(true);
  }catch(err){if(epoch!==identityEpoch)return;user=null;syncDashboardRole(false);identityLoaded=true;setMessage('Could not check login: '+clip(err.message,180),true);snapshotIdentity();}}
