@@ -92,4 +92,16 @@ window.WebilangLessonCatalog = [
     "card": "<section class=\"card pad module-card\">\n   <div class=\"module-art\"><img loading=\"lazy\" decoding=\"async\" src=\"/webilang-global/transportation-cover.svg\" alt=\"A miniature passenger train on a soft muted green background\"></div>\n   <div class=\"tag\">Russian · A1–A2</div>\n   <h3>Transportation</h3>\n   <p class=\"sub\">Stations, tickets, journeys, interactive practice and live Russian conversations with Kostya.</p>\n   <a class=\"btn orange\" href=\"/russian-unscripted/\">Open Transportation ↗</a>\n </section>",
     "russianCard": "<section class=\"card pad module-card\">\n   <div class=\"module-art\"><img loading=\"lazy\" decoding=\"async\" src=\"/webilang-global/transportation-cover.svg\" alt=\"A miniature passenger train on a soft muted green background\"></div>\n   <div class=\"tag\">Russian · A1–A2</div>\n   <h3>Transportation</h3>\n   <p class=\"sub\">Stations, tickets, journeys, interactive practice and live Russian conversations with Kostya.</p>\n   <a class=\"btn orange\" href=\"/russian-unscripted/\">Open Transportation ↗</a>\n </section>"
   }
+,
+  {
+  "id": "sports-snowboarding-a2",
+  "name": "Sports (Snowboarding) · A2",
+  "language": "en",
+  "level": "A2",
+  "levels": [
+    "A2"
+  ],
+  "href": "/sports/a2/",
+  "card": "<section class=\"card pad module-card\"><div class=\"module-art\"><img loading=\"lazy\" decoding=\"async\" src=\"/sports/a2/assets/sports-cover.webp\" alt=\"Miniature snowboard and goggles on a soft sage-green background\"></div><span class=\"tag ghost\">English · A2</span><h2 class=\"h2\">Sports (Snowboarding)</h2><p class=\"sub\">A comeback story, snowboarding history, speaking, writing and personalised AI language practice.</p><a class=\"btn\" href=\"/sports/a2/\">Open Sports (Snowboarding) →</a></section>"
+}
 ].map(m => Object.freeze({...m, cover: m.card.match(/<img[^>]*\ssrc="([^"]+)"/)?.[1] || '', description: (m.card.match(/<p class="sub">([^<]*)<\/p>/)?.[1] || '').replace(/&amp;/g, '&')}));

@@ -169,7 +169,7 @@ async function refreshPeerData(force=false){if(!user)return;if(isBusy&&!force)re
    }
  }catch(err){setMessage('Partner database unavailable: '+clip(err.message,250)+'. Install partners-and-invitations.sql in Supabase first.',true);}
 }
-function moduleOnArrival(){if(qs.get('view')==='teams'&&typeof window.navigate==='function')window.navigate('teams')}
+function moduleOnArrival(){const view=qs.get('view');if(['teams','modules'].includes(view)&&typeof window.navigate==='function')window.navigate(view)}
 async function saveOwnProfile(){if(!user)return setMessage('Sign in to Webilang Global first.',true);
  const name=clip($('wl-profile-name')?.value,80),learning=$('wl-profile-learning')?.value,help=$('wl-profile-help')?.value,level=$('wl-profile-level')?.value,intro=clip($('wl-profile-intro')?.value,250),available=$('wl-profile-available')?.checked===true;
  if(!name)return setMessage('Enter a display name.',true);
