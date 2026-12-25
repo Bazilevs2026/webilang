@@ -1081,7 +1081,7 @@ audio{width:100%;margin-top:12px}
             <button class="check selfcheck">Check answer</button>
             <div class="criteria">Success: give one clear personal reason, for example: “I think he continued because snowboarding was very important to him.”</div>
           </div>
-          <div class="actions"><button class="btn orange" id="sampleVoice">🔊 Hear model answer</button></div>
+          <div class="actions"><button type="button" class="btn orange" id="sampleVoice">🔊 Hear model answer</button><button type="button" class="btn secondary" id="sampleVoicePause" disabled>⏸ Pause</button></div><div id="sampleVoiceStatus" class="small" role="status" aria-live="polite"></div>
         </div>
 
         <div class="recordbox">
@@ -1978,14 +1978,39 @@ function bestEnglishVoice(){
   for(const rx of preferred){ const v=en.find(x=>rx.test(x.name)); if(v) return v; }
   return en.find(v=>/enhanced|premium|natural/i.test(v.name)) || en[0] || voices[0];
 }
-function say(text){
-  if(!text||!('speechSynthesis' in window))return;
-  speechSynthesis.cancel();
+const modelVoiceButton=document.getElementById('sampleVoice');
+const modelPauseButton=document.getElementById('sampleVoicePause');
+const modelVoiceStatus=document.getElementById('sampleVoiceStatus');
+const modelVoiceSupported='speechSynthesis' in window&&typeof SpeechSynthesisUtterance==='function';
+let modelUtterance=null,modelVoiceState='idle';
+function updateModelVoiceControls(message=''){
+  modelVoiceButton.disabled=!modelVoiceSupported;
+  modelVoiceButton.textContent=modelVoiceState==='idle'?'🔊 Hear model answer':'↻ Restart model answer';
+  modelPauseButton.disabled=!modelVoiceSupported||modelVoiceState==='idle'||typeof speechSynthesis.pause!=='function'||typeof speechSynthesis.resume!=='function';
+  modelPauseButton.textContent=modelVoiceState==='paused'?'▶ Resume':'⏸ Pause';
+  modelVoiceStatus.textContent=message;
+}
+function stopSpeech(){
+  // Clear the model before cancellation so a delayed end/error cannot reset a newer utterance.
+  modelUtterance=null;modelVoiceState='idle';
+  updateModelVoiceControls();
+  if('speechSynthesis' in window){
+    speechSynthesis.cancel();
+    if(speechSynthesis.paused&&typeof speechSynthesis.resume==='function')speechSynthesis.resume();
+  }
+}
+function createEnglishUtterance(text){
   const u=new SpeechSynthesisUtterance(text);
   u.lang='en-US';u.rate=.9;u.pitch=1;
   const v=bestEnglishVoice();if(v)u.voice=v;
-  speechSynthesis.speak(u);
+  return u;
 }
+function say(text){
+  if(!text||!modelVoiceSupported)return;
+  stopSpeech();
+  speechSynthesis.speak(createEnglishUtterance(text));
+}
+updateModelVoiceControls(modelVoiceSupported?'':'Speech playback is unavailable in this browser.');
 document.querySelectorAll('.sound').forEach(b=>{
   b.onclick=e=>{e.stopPropagation();say(b.dataset.say)}
 });
@@ -2036,9 +2061,30 @@ supportedData.forEach((d,i)=>{
 document.querySelectorAll('.reveal').forEach(b=>b.onclick=()=>b.closest('.reprompt').classList.toggle('open'));
 document.querySelectorAll('.selfcheck').forEach(b=>b.onclick=()=>b.closest('.speak-task').classList.toggle('open'));
 
-document.getElementById('sampleVoice').onclick=()=>say(
-  "Mark McMorris goes to the backcountry with his friends. There is thick fog. He makes a big jump, loses his position in the air, and hits a tree very hard. He is in critical condition and has serious injuries. But he decides to fight and trains every day. Eleven months later, he returns to the Olympics and wins a bronze medal."
-);
+const modelAnswerText="Mark McMorris goes to the backcountry with his friends. There is thick fog. He makes a big jump, loses his position in the air, and hits a tree very hard. He is in critical condition and has serious injuries. But he decides to fight and trains every day. Eleven months later, he returns to the Olympics and wins a bronze medal.";
+modelVoiceButton.onclick=()=>{
+  if(!modelVoiceSupported)return;
+  stopSpeech();
+  const u=createEnglishUtterance(modelAnswerText);
+  modelUtterance=u;modelVoiceState='playing';updateModelVoiceControls();
+  const finish=message=>{
+    if(modelUtterance!==u)return;
+    modelUtterance=null;modelVoiceState='idle';updateModelVoiceControls(message);
+  };
+  u.onend=()=>finish('');
+  u.onerror=event=>finish(['canceled','interrupted'].includes(event.error)?'':'Could not play the model answer. Please try again.');
+  try{speechSynthesis.speak(u);}catch(e){finish('Could not play the model answer. Please try again.');}
+};
+modelPauseButton.onclick=()=>{
+  if(!modelUtterance||modelPauseButton.disabled)return;
+  try{
+    if(modelVoiceState==='playing'){
+      speechSynthesis.pause();modelVoiceState='paused';updateModelVoiceControls('Paused');
+    }else if(modelVoiceState==='paused'){
+      speechSynthesis.resume();modelVoiceState='playing';updateModelVoiceControls();
+    }
+  }catch(e){updateModelVoiceControls('Playback control is unavailable. Try restarting the model answer.');}
+};
 
 // Timer
 let timerInt=null,left=45;
@@ -4752,7 +4798,7 @@ document.getElementById('resetPageAll').onclick=()=>{
   if(typeof resetTimer==='function') resetTimer();
 
   // Stop active speech
-  if('speechSynthesis' in window) speechSynthesis.cancel();
+  stopSpeech();
   // Release the one shared microphone stream
   releaseSharedMicrophone();
 
