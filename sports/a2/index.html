@@ -2014,40 +2014,21 @@ supportedData.forEach((d,i)=>{
   const options=shuffle(d[2]).map(x=>`<option value="${x}">${x}</option>`).join('');
   div.innerHTML=`<div class="item-row">
     <div class="item-text"><strong>${i+1}.</strong> ${d[0].replace('___',`<select data-answer="${d[1]}"><option value="">Choose...</option>${options}</select>`)}</div>
-    <button class="check">Check answer</button>
-  </div><div class="feedback"></div>`;
+    <button type="button" class="check">Check answer</button>
+  </div><div class="feedback" role="status" aria-live="polite"></div>`;
   const sel=div.querySelector('select'),btn=div.querySelector('.check'),fb=div.querySelector('.feedback');
+  const clearAnswerFeedback=()=>{fb.className='feedback';fb.textContent='';};
+  sel.addEventListener('change',clearAnswerFeedback);
   btn.onclick=()=>{
-    const target=document.getElementById(x.sourceId);
-    document.querySelectorAll('.text-answer-highlight').forEach(el=>el.classList.remove('text-answer-highlight'));
-    if(!sel.value){fb.className='feedback bad';fb.textContent='Choose True or False first.';return;}
-    if(sel.value!==x.a){
+    if(!sel.value){
       fb.className='feedback bad';
-      fb.textContent='Not quite. The correct information is highlighted in the text.';
-      if(target){
-        target.classList.add('text-answer-highlight');
-        target.scrollIntoView({behavior:'smooth',block:'center'});
-        setTimeout(()=>target.classList.remove('text-answer-highlight'),7000);
-      }
+      fb.textContent='Choose an answer first.';
       return;
     }
-    if(x.a==='false'){
-      const user=inp.value.trim();
-      if(user.length<8){
-        fb.className='feedback bad';
-        fb.textContent='False is correct. Write the correct information. The answer is highlighted in the text.';
-        if(target){
-          target.classList.add('text-answer-highlight');
-          target.scrollIntoView({behavior:'smooth',block:'center'});
-          setTimeout(()=>target.classList.remove('text-answer-highlight'),7000);
-        }
-        return;
-      }
-      fb.className='feedback ok';
-      fb.textContent='✓ Correct. Model answer: ' + x.correction;
-    }else{
-      fb.className='feedback ok';fb.textContent='✓ Correct';
-    }
+    const correct=sel.value===d[1];
+    fb.className=correct?'feedback ok':'feedback bad';
+    fb.textContent=correct?'✓ Correct!':'✗ Not quite. Try again.';
+    if(correct){try{say(d[1]);}catch(e){/* Feedback remains visible even if speech is unavailable. */}}
   };
   sup.appendChild(div);
 });
