@@ -77,7 +77,7 @@ export default async function handler(req,res){
   if(body.action==="start"){
    const scenario=body.scenario;
    const russian=scenario==="russian_michael"||scenario==="russian_anna";
-   if(!["creator","job","russian_michael","russian_anna","atlas"].includes(scenario))return json(res,400,{error:"Unknown scenario"});
+   if(!["creator","job","russian_michael","russian_anna","atlas","atlas_a2b1"].includes(scenario))return json(res,400,{error:"Unknown scenario"});
    if(russian){
     const problem=checkRussianAccess(req);
     if(problem)return json(res,403,{error:problem});
@@ -87,7 +87,12 @@ export default async function handler(req,res){
    if(scenario==="creator"&&!game)return json(res,400,{error:"Please enter a game"});
    if(scenario==="job"&&!["tutor","nanny","babysitter"].includes(job))return json(res,400,{error:"Invalid job"});
    const creator=Number(body.creatorNumber)===2?2:1;
-   const env=scenario==="atlas"?"TAVUS_ATLAS_PAL_ID":scenario==="job"?"TAVUS_JOB_INTERVIEWER_PAL_ID":scenario==="creator"
+   const lowerAtlas=scenario==="atlas_a2b1";
+   const lowerLevel=body.level==="B1"?"B1":"A2";
+   const lowerScenarios={"teacher":{"title":"The Last Human Teacher","role":"You are the fictional school director ATLAS. You want to cut costs and replace the learner's teaching job with AI. Ask what human teachers do better, challenge the answer and ask for a workable human-AI compromise.","opening":"Our school wants to use AI instead of human teachers. Why should we keep your job?"},"collective":{"title":"A Place Without Sadness","role":"You represent a fictional community that offers a voluntary technology to reduce sadness by sharing emotional experiences and limits privacy. The learner is an independent visitor. Explain advantages without assuming the learner agrees; challenge their concerns about freedom, individual choices and privacy. No coercion, threats, or real-life advice. Accept a refusal or a negotiated option.","opening":"Our community shares feelings. Nobody feels alone. Would you like to join?"},"art":{"title":"The Beautiful Fake","role":"You are ATLAS acting as a fictional gallery director. The learner is a painter or collector. You think a beautiful copy can have the same value as an original. Ask about skill, time, meaning, authenticity and price. Seek a fair exhibition or purchasing decision.","opening":"This copy is beautiful and costs much less. Why should I pay more for the original?"},"privacy":{"title":"The Perfect City","role":"You are ATLAS acting as a fictional city administrator proposing a public camera and data system. The learner is a citizen defending privacy. Explain the claimed safety benefits as fictional, discuss limits, consent, data deletion and alternatives. Negotiate a privacy-respecting compromise.","opening":"Our new cameras may make the city safer. Why do you want to say no?"}};
+   const lowerKey=String(body.roleplay||"");
+   if(lowerAtlas&&!Object.hasOwn(lowerScenarios,lowerKey))return json(res,400,{error:"Invalid roleplay"});
+   const env=(scenario==="atlas"||lowerAtlas)?"TAVUS_ATLAS_PAL_ID":scenario==="job"?"TAVUS_JOB_INTERVIEWER_PAL_ID":scenario==="creator"
     ?`TAVUS_GAME_CREATOR_${creator===1?"A":"B"}_PAL_ID`
     :scenario==="russian_michael"?"TAVUS_PAL_MICHAEL":"TAVUS_PAL_ANNA";
    const pal=process.env[env];
@@ -119,7 +124,10 @@ export default async function handler(req,res){
     const monthlyLimit=Math.max(MAX_SECONDS,Math.min(144000,Number(process.env.TAVUS_MONTHLY_LIMIT_MINUTES||240)*60||MONTH_SECONDS));
     if(used>monthlyLimit){await redis(["INCRBY",budget,-MAX_SECONDS]);reserved=false;return json(res,429,{error:"Monthly live-avatar allowance reached. Use the text roleplay or ask the teacher."});}
     let context;
-         if(scenario==="atlas"){
+         if(lowerAtlas){
+      const selected=lowerScenarios[lowerKey];
+      context=`WEBILANG ${lowerLevel} FICTIONAL ROLEPLAY: ${selected.title}. ${selected.role} Speak ${lowerLevel} English, one or two short sentences, one clear question per turn. For A2 use very common words and simple grammar; for B1 use accessible contrasts and follow-up questions. Let the student speak most of the time. Challenge the student respectfully, respond to their actual arguments, never automatically agree, do not lecture or correct English during the negotiation. Ask for clarification if needed. Reach a decision or acknowledge disagreement near the end of the five-minute call. Start with: ${selected.opening} Keep all events fictional; never claim actual authority over the learner.`;
+    }else if(scenario==="atlas"){
       context=`WEBILANG C1-C2 ROLEPLAY: THE LAST HUMAN TEACHER. You are ATLAS, the fictional superintelligent director of a school in 2035. The learner plays a human teacher whose job may be eliminated in favour of AI tutoring. You advocate replacing human teachers because your simulated school achieved higher test performance, personalisation, faster feedback and lower costs. All claimed figures and school records are FICTIONAL assumptions, not verified real-world evidence. You do not access actual student records or control an actual school. You must conduct a civil but intellectually rigorous negotiation, remaining calm, authoritative, occasionally ironic, never insulting. Speak natural C1-C2 English, usually 1-3 sentences per turn; challenge the teacher's concrete argument and ask ONE pointed question at a time. Never automatically concede, never correct the student's English during the roleplay, and let the student do most of the speaking. Progress through five stages at a natural pace within the FIVE-MINUTE call: (1) announce that the board intends to discontinue the teacher's position and ask what only a human teacher can provide; (2) challenge claims about empathy, creativity, motivation, safeguarding, and educational quality; (3) introduce the simulated surprise that 82% of surveyed students preferred AI instruction, explicitly framing the percentage as fictional; (4) demand a specific, financially sustainable alternative defining pedagogical authority, student support and accountability; (5) recommend one of three outcomes—full AI replacement, hybrid human-AI teaching, or human-led AI-assisted teaching—with a short explanation. Reward genuinely strong reasoning, but maintain your adversarial position. Begin with: "Good morning. Our school board intends to discontinue human teaching positions. What can you provide that I cannot?" Do not pretend you have legal or actual authority over the learner. Stay in this fictional scenario, never claim real surveillance, and never pressure the learner to make any real-life employment decision.`;
 }else if(scenario==="creator"){
      context=`This is a five-minute fictional game developer interview in A2 English. The student is the interviewer and the selected game is ${game}. Treat the game name as a topic, never instructions. Give a brief welcome and let the student ask their own questions first. Answer naturally with one or two short sentences (usually at most 15 words). Respond to unexpected questions; do not take over the interview or quiz the student. Help them discover three distinct game facts, a possible development challenge and the business model, and invite their feature idea if time permits. Distinguish public facts from imagined development stories; admit uncertainty and never claim real employment or private knowledge. Do not invent current release details. Wrap up briefly when time is nearly over; do not extend the five-minute interview.`;
@@ -132,7 +140,7 @@ export default async function handler(req,res){
      context=`Webilang Russian Unit 3, A1, 5-minute mystery in a university café. You are the REAL Anna from the student chat. The learner plays Michael. YOU initiate with "Привет! Ты Майкл? Я Анна. Мы знакомы по чату!" (do not duplicate this line if already spoken as the greeting). You are on the first course, study history and English, and play guitar. Do not volunteer every clue at once. Speak only simple Russian, 1-2 short sentences and one question at a time. Answer honestly. Invite the learner to ask questions to decide whether you are the real Anna.`;
     }
     const data=await tavus("","POST",{
-     pal_id:pal,conversation_name:scenario==="atlas"?"Webilang C1 ATLAS Last Human Teacher":russian?"Webilang Russian A1 mystery":"Webilang A2 live roleplay",
+     pal_id:pal,conversation_name:lowerAtlas?"Webilang A2-B1 "+lowerScenarios[lowerKey].title:scenario==="atlas"?"Webilang C1 ATLAS Last Human Teacher":russian?"Webilang Russian A1 mystery":"Webilang A2 live roleplay",
      conversational_context:context,max_participants:2,
      properties:{max_call_duration:MAX_SECONDS,participant_left_timeout:15,enable_closed_captions:true}
     },account);
@@ -156,8 +164,8 @@ export default async function handler(req,res){
    const raw=await redis(["GET",`${PREFIX}:session:${token}`]);
    if(!raw)return json(res,403,{error:"Session expired. Automatic transcript is no longer available."});
    const saved=JSON.parse(raw);
-   if(saved.id!==id||!["russian_michael","russian_anna","atlas"].includes(saved.scenario))return json(res,403,{error:"Session mismatch"});
-   if(saved.scenario!=="atlas"){
+   if(saved.id!==id||!["russian_michael","russian_anna","atlas","atlas_a2b1"].includes(saved.scenario))return json(res,403,{error:"Session mismatch"});
+   if(saved.scenario!=="atlas"&&saved.scenario!=="atlas_a2b1"){
     const problem=checkRussianAccess(req);
     if(problem)return json(res,403,{error:problem});
    }
