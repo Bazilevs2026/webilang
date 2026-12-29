@@ -245,6 +245,7 @@ audio{width:100%;margin-top:12px}
   font-size:14px;
   line-height:1.45
 }
+.vocab-answer{width:100%;font:inherit;resize:vertical;min-width:0}
 .speech-output.listening{
   border-color:#8b6ee8;
   box-shadow:0 0 0 3px rgba(118,86,214,.12);
@@ -1247,7 +1248,7 @@ audio{width:100%;margin-top:12px}
       </div>
     </div>
     <div class="card"><h2 class="title"><span class="num">1</span>Fill in the gaps</h2><p class="sub">Choose the best expression for each sentence.</p><div id="concreteGapTasks" class="activity"></div></div>
-    <div class="card"><h2 class="title"><span class="num">2</span>Translate and speak</h2><p class="sub">Translate the Russian sentence aloud. The system checks only the target expression.</p><div class="note" style="margin-bottom:12px">Press <strong>🎤 Speak</strong>, allow microphone access, then say the full English sentence.</div><div id="concreteSpeechTasks" class="activity"></div></div>
+    <div class="card"><h2 class="title"><span class="num">2</span>Translate and speak</h2><p class="sub">Translate the Russian sentence aloud. The system checks only the target expression.</p><div class="note" style="margin-bottom:12px">Press <strong>🎤 Speak</strong>, allow microphone access, say the full English sentence, then press <strong>Stop</strong>. Your recording is sent to Webilang’s transcription service. Review the result and check the target. You can also type your answer.</div><div id="concreteSpeechTasks" class="activity"></div></div>
     <div class="card"><h2 class="title"><span class="num">3</span>Write the target expression</h2><p class="sub">Type only the missing target expression. Use the context and Russian clue.</p><div id="concreteWriteTasks" class="activity"></div></div>
     <div class="card"><h2 class="title"><span class="num">4</span>Memory Match</h2><p class="sub">Match 6 English expressions with the pictures / situations. Choose one card on the left, then one on the right.</p><div id="concreteMemory" class="match-columns">
       <div class="match-column"><div class="match-column-title">🖼 Pictures / situations</div><div id="concreteMemorySituations" class="match-list"></div></div>
@@ -1303,7 +1304,7 @@ audio{width:100%;margin-top:12px}
       </div>
     </div>
     <div class="card"><h2 class="title"><span class="num">1</span>Fill in the gaps</h2><p class="sub">Choose the best expression for each sentence.</p><div id="abstractGapTasks" class="activity"></div></div>
-    <div class="card"><h2 class="title"><span class="num">2</span>Translate and speak</h2><p class="sub">Translate the Russian sentence aloud. The system checks only the target expression.</p><div class="note" style="margin-bottom:12px">Speak naturally. Small mistakes outside the target expression do not matter.</div><div id="abstractSpeechTasks" class="activity"></div></div>
+    <div class="card"><h2 class="title"><span class="num">2</span>Translate and speak</h2><p class="sub">Translate the Russian sentence aloud. The system checks only the target expression.</p><div class="note" style="margin-bottom:12px">Press Speak, say your sentence, then Stop to transcribe. Small mistakes outside the target expression do not matter. You can also type your answer.</div><div id="abstractSpeechTasks" class="activity"></div></div>
     <div class="card"><h2 class="title"><span class="num">3</span>Write the target expression</h2><p class="sub">Type only the missing target expression.</p><div id="abstractWriteTasks" class="activity"></div></div>
     <div class="card"><h2 class="title"><span class="num">4</span>Memory Match</h2><p class="sub">Match 6 English expressions with the pictures / situations. Choose one card on the left, then one on the right.</p><div id="abstractMemory" class="match-columns">
       <div class="match-column"><div class="match-column-title">🖼 Pictures / situations</div><div id="abstractMemorySituations" class="match-list"></div></div>
@@ -2441,6 +2442,7 @@ async function enableMicrophoneOnce(){
 }
 
 function releaseSharedMicrophone(){
+  cancelVocabCapture();
   if(activeSharedRecognition){
     try{activeSharedRecognition.abort()}catch(e){}
     activeSharedRecognition=null;
@@ -2601,77 +2603,108 @@ function renderGapTasks(items,wrapId){
   });
 }
 
+// Record vocabulary answers directly instead of depending on browser speech recognition.
+let activeVocabCapture=null;
+function cancelVocabCapture(){
+  if(activeVocabCapture)activeVocabCapture.cancel();
+}
+function vocabAudioBase64(blob){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');
+    reader.onerror=()=>reject(Error('Could not read the recording.'));
+    reader.readAsDataURL(blob);
+  });
+}
 function renderSpeechTasks(items,wrapId){
   const wrap=document.getElementById(wrapId);wrap.innerHTML='';
   items.forEach((v,i)=>{
     const div=document.createElement('div');div.className='item vocab-speech-item';
-    div.innerHTML=`<div class="item-text"><strong>${i+1}.</strong> ${v.speechRu}<div class="target-hint">Target: ${v.ru}</div></div><div class="vocab-speech-row"><div class="speech-output" aria-live="polite">Press Speak, then say your English sentence.</div><button class="btn mic-btn">🎤 Speak</button><button class="check speech-check">Check target</button></div><div class="feedback"></div>`;
+    div.innerHTML=`<div class="item-text"><strong>${i+1}.</strong> ${v.speechRu}<div class="target-hint">Target: ${v.ru}</div></div><div class="vocab-speech-row"><textarea rows="2" class="speech-output vocab-answer" aria-label="English answer ${i+1}" placeholder="Recognized speech appears here, or type your sentence."></textarea><button type="button" class="btn mic-btn">🎤 Speak</button><button type="button" class="check speech-check">Check target</button></div><div class="feedback" aria-live="polite"></div>`;
     const output=div.querySelector('.speech-output'),mic=div.querySelector('.mic-btn'),check=div.querySelector('.speech-check'),fb=div.querySelector('.feedback');
-
-    if(!SharedSpeechRecognition){
-      mic.disabled=true;
-      mic.textContent='🎤 Not supported';
-      output.contentEditable='true';
-      output.textContent='Speech recognition is not supported here. Type your English sentence instead.';
-    }else{
-      mic.onclick=async()=>{
-        const ok=await ensureGlobalMic();
-        if(!ok){
-          fb.className='feedback bad';
-          fb.textContent='Microphone is not connected.';
-          return;
-        }
-        output.classList.add('listening');
-        output.textContent='Listening… Say the whole sentence.';
-        fb.textContent='';
-        mic.disabled=true;
-
-        const listeningStarted=listenWithSharedRecognizer((alternatives)=>{
-          let best=alternatives[0] || '';
-          for(const alt of alternatives){
-            if(vocabTargetFound(alt,v.accepted)){best=alt;break;}
-          }
-          output.textContent=best;
-          output.dataset.transcript=best;
-          output.classList.remove('listening');
-          mic.disabled=false;
-          stopListeningForTask();
-        });
-
-        if(!listeningStarted){
-          output.classList.remove('listening');
-          output.textContent='Speech recognition is ready. Press Speak and try again.';
-          fb.className='feedback bad';
-          fb.textContent='Press Speak and try again.';
-          mic.disabled=false;
-          return;
-        }
-
-        // Avoid leaving the activity visually "listening" forever.
-        setTimeout(()=>{
-          if(output.classList.contains('listening')){
-            output.classList.remove('listening');
-            mic.disabled=false;
-            stopListeningForTask();
-            if(output.textContent.startsWith('Listening')){
-              output.textContent='No speech detected. Press Speak and try again.';
-            }
-          }
-        },9000);
-      };
+    let session=null;
+    const setStatus=(message,bad=false)=>{fb.className=bad?'feedback bad':'feedback';fb.textContent=message};
+    const restore=()=>{
+      mic.disabled=false;mic.textContent='🎤 Speak';check.disabled=false;output.readOnly=false;
+      output.classList.remove('listening');
+    };
+    if(typeof MediaRecorder==='undefined'||!navigator.mediaDevices?.getUserMedia){
+      mic.disabled=true;mic.textContent='🎤 Unavailable';
+      setStatus('This browser cannot record audio. Type your English sentence instead.',true);
     }
-
+    mic.onclick=async()=>{
+      if(session?.phase==='recording'){session.stop();return;}
+      if(activeVocabCapture){setStatus('Finish the other recording first.',true);return;}
+      const job={phase:'opening',rec:null,stream:null,clock:null,controller:null,cancelled:false};
+      session=job;activeVocabCapture=job;
+      const clean=()=>{
+        clearTimeout(job.clock);
+        job.stream?.getTracks().forEach(t=>t.stop());
+        job.stream=null;
+        if(activeVocabCapture===job)activeVocabCapture=null;
+        if(session===job){session=null;restore();}
+      };
+      job.cancel=()=>{
+        job.cancelled=true;job.controller?.abort();
+        try{if(job.rec?.state==='recording')job.rec.stop()}catch(e){}
+        clean();
+      };
+      job.stop=()=>{
+        if(job.phase!=='recording')return;
+        job.phase='processing';clearTimeout(job.clock);
+        mic.disabled=true;mic.textContent='Transcribing…';
+        output.classList.remove('listening');
+        setStatus('Processing your recording…');
+        try{job.rec.stop()}catch(e){clean();setStatus('Could not finish recording. Try again.',true);}
+      };
+      mic.disabled=true;check.disabled=true;output.readOnly=true;
+      setStatus('Connecting to your microphone…');
+      try{
+        const ok=await ensureGlobalMic();
+        if(job.cancelled)return;
+        if(!ok)throw Error('Microphone access failed. Allow microphone access in browser settings or type your answer.');
+        job.stream=createRecordingStreamFromShared();
+        if(!job.stream)throw Error('No active microphone. Try again.');
+        const chunks=[];
+        const rec=job.rec=new MediaRecorder(job.stream,{audioBitsPerSecond:64000});
+        rec.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data)};
+        rec.onerror=()=>{if(job.cancelled)return;job.cancel();setStatus('Recording failed. Try again or type your sentence.',true)};
+        rec.onstop=async()=>{
+          clearTimeout(job.clock);job.stream?.getTracks().forEach(t=>t.stop());job.stream=null;
+          if(job.cancelled)return;
+          try{
+            const blob=new Blob(chunks,{type:rec.mimeType||chunks[0]?.type||'audio/webm'});
+            if(!blob.size||blob.size>2800000)throw Error('Recording is empty or too large. Try a short sentence.');
+            job.controller=new AbortController();
+            const timeout=setTimeout(()=>job.controller.abort(),45000);
+            let data;
+            try{
+              const response=await fetch('/api/transcribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audio:await vocabAudioBase64(blob),mime:blob.type}),signal:job.controller.signal});
+              data=await response.json();
+              if(!response.ok)throw Error(data.error||'Transcription service unavailable.');
+            }finally{clearTimeout(timeout);}
+            if(job.cancelled)return;
+            const spoken=String(data.text||'').trim();
+            if(!spoken)throw Error('No clear speech detected. Speak closer to the microphone and try again.');
+            output.value=spoken;
+            setStatus('Speech recognized. Review the sentence, then press Check target.');
+          }catch(e){if(!job.cancelled)setStatus('Could not transcribe: '+(e.name==='AbortError'?'Request timed out.':e.message)+' Try again or type your sentence.',true);}
+          finally{clean();}
+        };
+        rec.start();
+        job.phase='recording';output.value='';output.classList.add('listening');
+        mic.disabled=false;mic.textContent='■ Stop';setStatus('Recording… Say the whole English sentence, then press Stop (20 seconds max).');
+        job.clock=setTimeout(job.stop,20000);
+      }catch(e){if(!job.cancelled){clean();setStatus(e.message||'Microphone unavailable. Try again.',true);}}
+    };
     check.onclick=()=>{
-      const spoken=(output.dataset.transcript||output.textContent||'').trim();
-      if(!spoken || spoken.startsWith('Press Speak') || spoken.startsWith('No speech') || spoken.startsWith('Listening')){
-        fb.className='feedback bad';fb.textContent='Speak first, then check.';return;
-      }
+      if(session)return;
+      const spoken=output.value.trim();
+      if(!spoken){setStatus('Speak or type your English sentence first.',true);return;}
       if(vocabTargetFound(spoken,v.accepted)){
-        fb.className='feedback ok';
-        fb.textContent='✓ Target expression recognized: '+v.target;
+        fb.className='feedback ok';fb.textContent='✓ Target expression recognized: '+v.target;
       }else{
-        fb.className='feedback bad';
-        fb.textContent='Target expression not recognized yet. Try again: '+v.target;
+        setStatus('Target expression not recognized yet. Try again: '+v.target,true);
       }
     };
     wrap.appendChild(div);
@@ -4699,7 +4732,7 @@ document.getElementById('resetPageAll').onclick=()=>{
   // Reset selects and vocabulary inputs
   document.querySelectorAll('select').forEach(s=>s.selectedIndex=0);
   document.querySelectorAll('.vocab-input').forEach(i=>i.value='');
-  document.querySelectorAll('.speech-output').forEach(o=>{
+  document.querySelectorAll('.speech-output:not(.vocab-answer)').forEach(o=>{
     o.textContent='Press Speak, then say your English sentence.';
     delete o.dataset.transcript;
     o.classList.remove('listening');
